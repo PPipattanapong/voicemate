@@ -59,15 +59,24 @@
         <small id="chatTag" class="muted"></small>
       </div>
       <span class="spacer"></span>
+      <button id="stageBtn" class="icon-btn" type="button" title="ซ่อน/แสดงตัวละคร">👁</button>
       <button id="historyBtn" class="pill" type="button">☰ แชท</button>
       <button id="callBtn" class="icon-btn call" type="button" title="คอลเสียง">📞</button>
     </div>
-    <div id="messages" class="messages" aria-live="polite"></div>
+    <div class="chat-body">
+      <div id="stage" class="stage">
+        <div id="stageRig" class="rig"></div>
+        <img id="stageImg" class="stage-img hidden" alt="">
+      </div>
+      <div class="chat-col">
+        <div id="messages" class="messages" aria-live="polite"></div>
     <form id="composer" class="composer">
       <button id="micBtn" class="icon-btn" type="button" title="กดแล้วพูด">🎤</button>
       <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ…" maxlength="4000"></textarea>
       <button id="sendBtn" class="icon-btn send" type="submit" title="ส่ง">➤</button>
     </form>
+      </div>
+    </div>
   </main>
 </div>
 
@@ -81,6 +90,7 @@
   <div class="call-center">
     <div class="orb" id="orb">
       <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <div id="callRig" class="rig call-rig"></div>
       <img id="callAvatar" alt="">
     </div>
     <p id="callStatus" class="call-status">กำลังเชื่อมต่อ…</p>
@@ -102,10 +112,35 @@
 <dialog id="charDlg">
   <form id="charForm" method="dialog" class="dlg">
     <h3 id="charDlgTitle">สร้างตัวละคร</h3>
-    <div class="avatar-edit">
-      <img id="charAvatarPreview" class="avatar lg" alt="">
-      <label class="btn">อัปโหลดรูป<input id="charAvatarFile" type="file" accept="image/*" class="hidden"></label>
-    </div>
+    <fieldset>
+      <legend>หน้าตา</legend>
+      <div class="look-edit">
+        <div id="lookPreview" class="rig look-preview"></div>
+        <img id="charAvatarPreview" class="look-preview-img hidden" alt="">
+        <div class="look-fields">
+          <label>รูปแบบ
+            <select id="lMode">
+              <option value="anime">ตัวอนิเมะ (ขยับได้)</option>
+              <option value="image">รูปที่อัปโหลดเอง</option>
+            </select>
+          </label>
+          <div id="animeFields">
+            <label>เริ่มจากแบบ<select id="lPreset"></select></label>
+            <label>ทรงผม<select id="lHair"></select></label>
+            <label>ชุด<select id="lOutfit"></select></label>
+            <label>เครื่องประดับ<select id="lAcc"></select></label>
+            <div class="colors">
+              <label>ผม<input id="lHairC" type="color"></label>
+              <label>ตา<input id="lEyeC" type="color"></label>
+              <label>ชุด<input id="lOutfitC" type="color"></label>
+              <label>สีเสริม<input id="lAccC" type="color"></label>
+              <label>ผิว<input id="lSkinC" type="color"></label>
+            </div>
+          </div>
+          <label id="uploadLabel" class="btn hidden">อัปโหลดรูป<input id="charAvatarFile" type="file" accept="image/*" class="hidden"></label>
+        </div>
+      </div>
+    </fieldset>
     <label>ชื่อ<input id="cName" required maxlength="40"></label>
     <label>คำโปรย (สั้น ๆ)<input id="cTag" maxlength="80" placeholder="เช่น เพื่อนสนิทขี้แซว"></label>
     <label>บุคลิก / นิสัย / วิธีพูด

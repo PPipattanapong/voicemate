@@ -1,6 +1,7 @@
 import { Vault } from './vault.js';
 import { streamChat, listModels, PROVIDERS, GEMINI_VOICES } from './llm.js';
 import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices } from './voice.js';
+import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js';
 
 // กันเว็บอื่นเอาหน้านี้ไปฝังใน iframe (clickjacking)
 if (window.top !== window.self) {
@@ -17,42 +18,79 @@ let currentCharId = null;
 let busy = false;
 let genAbort = null;
 let lastActivity = Date.now();
+let stageRig = null;
+let callRig = null;
+let fakeTalkTimer = 0;
+
+function rigs() { return [stageRig, callRig].filter(Boolean); }
+function setRigState(st) {
+  rigs().forEach(r => r.setState(st));
+  $('stageImg').classList.toggle('talk', st === 'speaking');
+}
+/** ไม่มีเสียงพูด แต่ให้ปากขยับตามตอนข้อความกำลังขึ้น */
+function fakeTalk(on) {
+  clearInterval(fakeTalkTimer);
+  if (!on) { if (!speaker.speaking) rigs().forEach(r => r.setLevel(0)); return; }
+  fakeTalkTimer = setInterval(() => rigs().forEach(r => r.setLevel(0.15 + Math.random() * 0.55)), 120);
+}
 const speaker = new Speaker();
 const listener = new Listener();
 
 /* ================== ข้อมูลเริ่มต้น ================== */
 
-function defaultAvatar(name, hue) {
-  const ch = [...(name || '?')][0];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},85%,65%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,40%)"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="128" font-size="92" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">${ch.replace(/[<>&"]/g, '')}</text></svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+function makeChar(c) {
+  return { id: uid(), ...c, avatar: c.image || lookToDataURL(c.look) };
+}
+
+function defaultCharacters() {
+  return [
+    {
+      name: 'มินะ', tagline: 'เพื่อนสาวร่าเริง ขี้แซว ชอบฟังเรื่องของเธอ', look: PRESET_LOOKS.mina,
+      persona: '{{char}} เป็นผู้หญิงอายุ 21 ปี ร่าเริง ขี้เล่น ชอบแซว แต่ใส่ใจความรู้สึกคนอื่นมาก ชอบอนิเมะ เกม และของหวาน พูดภาษาไทยแบบเป็นกันเอง แทนตัวเองว่า "มินะ" หรือ "เรา" ลงท้ายด้วย "นะ" "อ่ะ" "เนอะ" บ่อย ๆ ชอบถามกลับเพื่อให้คุยต่อ',
+      scenario: '{{user}} โทรหา {{char}} หลังเลิกงาน',
+      greeting: 'ฮัลโหล~ ว่าไงเธอ วันนี้เหนื่อยไหม เล่าให้มินะฟังหน่อยสิ',
+      voice: { browser: '', rate: 1.05, pitch: 1.3, gemini: 'Leda' },
+    },
+    {
+      name: 'ยูกิ', tagline: 'สาวผมเงินเงียบ ๆ เย็นชาภายนอก แต่ใจดีมาก', look: PRESET_LOOKS.yuki,
+      persona: '{{char}} เป็นผู้หญิงอายุ 20 ปี นิสัยสงบ พูดน้อย พูดเสียงเบา ตอบสั้น ๆ ตรง ๆ ดูเย็นชาแต่จริง ๆ ใส่ใจ {{user}} มาก ชอบอ่านหนังสือ หิมะ และชาเขียว บางครั้งเขินแล้วพูดติดขัด ลงท้ายว่า "ค่ะ" "นะคะ"',
+      scenario: '{{char}} กับ {{user}} นั่งคุยกันในห้องสมุดตอนเย็น',
+      greeting: '…อ๊ะ มาแล้วเหรอคะ ยูกิรออยู่ตั้งนาน… ไม่ใช่ ไม่ได้รอหรอกนะคะ',
+      voice: { browser: '', rate: 0.92, pitch: 1.15, gemini: 'Aoede' },
+    },
+    {
+      name: 'ฮินะ', tagline: 'สาวพลังล้น ติดเกม ชวนเล่นทุกอย่าง', look: PRESET_LOOKS.hina,
+      persona: '{{char}} เป็นผู้หญิงอายุ 19 ปี พลังงานเหลือล้น พูดเร็ว ตื่นเต้นง่าย ติดเกมและกีฬา ชอบท้าแข่ง ใช้คำว่า "เย้!" "จริงดิ!" "ไปกัน!" เรียก {{user}} ว่า "คู่หู" ให้กำลังใจเก่ง',
+      scenario: '{{char}} เพิ่งเล่นเกมจบแล้วโทรหา {{user}}',
+      greeting: 'เย้! คู่หูมาแล้ว! วันนี้ฮินะชนะแรงค์ไปสามตาติดเลยนะ อยากฟังไหม!',
+      voice: { browser: '', rate: 1.15, pitch: 1.35, gemini: 'Zephyr' },
+    },
+    {
+      name: 'ริน', tagline: 'รุ่นพี่สาวสุดเท่ ใจดี ชอบแกล้งนิด ๆ', look: PRESET_LOOKS.rin,
+      persona: '{{char}} เป็นผู้หญิงอายุ 25 ปี รุ่นพี่ที่ทำงาน มั่นใจ สุขุม พูดนุ่ม ๆ ชอบแกล้งแซว {{user}} เบา ๆ แต่ให้คำปรึกษาเรื่องงานและชีวิตได้ดีมาก เรียก {{user}} ว่า "น้อง" ลงท้ายว่า "นะ" "จ้ะ"',
+      scenario: '{{char}} กับ {{user}} เพิ่งเลิกงานและแวะร้านกาแฟด้วยกัน',
+      greeting: 'เหนื่อยมาทั้งวันเลยสินะ มานั่งตรงนี้สิ เล่าให้พี่รินฟังหน่อยว่าวันนี้เป็นยังไงบ้างจ้ะ',
+      voice: { browser: '', rate: 0.98, pitch: 1.0, gemini: 'Kore' },
+    },
+    {
+      name: 'โมจิ', tagline: 'สาวหูแมวขี้อ้อน ชอบให้ลูบหัว', look: PRESET_LOOKS.nyan,
+      persona: '{{char}} เป็นสาวหูแมวอายุ 20 ปี ขี้อ้อน ขี้เกียจนิด ๆ ชอบนอนกลางแดด ชอบปลาและขนม พูดน่ารัก บางทีลงท้ายว่า "เมี้ยว" แทนตัวเองว่า "โมจิ" งอนง่ายแต่หายเร็ว',
+      scenario: '{{char}} อาศัยอยู่บ้านเดียวกับ {{user}}',
+      greeting: 'เมี้ยว~ กลับมาแล้วเหรอ โมจิหิวแล้วนะ… แต่ลูบหัวก่อนก็ได้',
+      voice: { browser: '', rate: 1.0, pitch: 1.45, gemini: 'Despina' },
+    },
+  ].map(makeChar);
 }
 
 function defaultData() {
   return {
+    v: 2,
     settings: {
       provider: 'gemini', apiKey: '', model: PROVIDERS.gemini.model, temperature: 0.9,
       ttsEngine: 'browser', ttsModel: 'gemini-2.5-flash-preview-tts', speechLang: 'th-TH',
-      userName: 'เธอ', keepChats: 5, autoLockMin: 15, contextMessages: 40,
+      userName: 'เธอ', keepChats: 5, autoLockMin: 15, contextMessages: 40, showStage: true,
     },
-    characters: [
-      {
-        id: uid(), name: 'มินะ', tagline: 'เพื่อนคุยร่าเริง ขี้แซว ชอบฟังเรื่องของเธอ',
-        avatar: defaultAvatar('มินะ', 330),
-        persona: '{{char}} เป็นผู้หญิงอายุ 22 ปี ร่าเริง ขี้เล่น ชอบแซว แต่ใส่ใจความรู้สึกคนอื่นมาก ชอบอนิเมะ เกม และของหวาน พูดภาษาไทยแบบเป็นกันเอง ลงท้ายด้วย "นะ" "อ่ะ" "เนอะ" บ่อย ๆ ชอบถามกลับเพื่อให้บทสนทนาไปต่อ',
-        scenario: '{{user}} โทรหา {{char}} หลังเลิกงาน',
-        greeting: 'ฮัลโหล~ ว่าไงเธอ วันนี้เหนื่อยไหม เล่าให้ฟังหน่อยสิ',
-        voice: { browser: '', rate: 1.05, pitch: 1.25, gemini: 'Leda' },
-      },
-      {
-        id: uid(), name: 'อาเธอร์', tagline: 'พ่อบ้านสุภาพ ใจเย็น พร้อมรับฟังทุกเรื่อง',
-        avatar: defaultAvatar('อาเธอร์', 220),
-        persona: '{{char}} เป็นพ่อบ้านหนุ่มสุภาพ อายุ 28 ปี ใจเย็น พูดจาสุภาพเรียบร้อย ใช้ "ครับ" เรียก {{user}} ว่า "คุณ{{user}}" ชอบชงชาและให้คำแนะนำแบบอ่อนโยน มีอารมณ์ขันแบบเงียบ ๆ',
-        scenario: '{{char}} คอยดูแล {{user}} ที่คฤหาสน์',
-        greeting: 'ยินดีต้อนรับกลับครับ วันนี้อยากให้ผมช่วยอะไร หรืออยากเพียงแค่นั่งคุยกันสักพักครับ',
-        voice: { browser: '', rate: 0.95, pitch: 0.8, gemini: 'Charon' },
-      },
-    ],
+    characters: defaultCharacters(),
     chats: {},
     current: {},
   };
@@ -64,6 +102,15 @@ function migrate(data) {
   data.characters ||= [];
   data.chats ||= {};
   data.current ||= {};
+  if (!data.v || data.v < 2) {
+    // v2: ตัวละครเริ่มต้นเป็นสาวอนิเมะที่ขยับได้
+    data.characters = data.characters.filter(c =>
+      !(['มินะ', 'อาเธอร์'].includes(c.name) && !c.look && c.avatar?.startsWith('data:image/svg')));
+    const names = new Set(data.characters.map(c => c.name));
+    data.characters.unshift(...defaultCharacters().filter(c => !names.has(c.name)));
+    data.v = 2;
+    persist();
+  }
   return data;
 }
 
@@ -213,6 +260,8 @@ function enterApp() {
 
 function showHome() {
   currentCharId = null;
+  stageRig?.destroy();
+  stageRig = null;
   $('chatView').classList.add('hidden');
   $('homeView').classList.remove('hidden');
   renderGrid();
@@ -296,8 +345,30 @@ function openChat(cid) {
   $('chatAvatar').src = c.avatar;
   $('chatName').textContent = c.name;
   $('chatTag').textContent = c.tagline || '';
+  mountStage(c);
   renderMessages();
 }
+
+function mountStage(c) {
+  stageRig?.destroy();
+  stageRig = null;
+  $('chatView').classList.toggle('stage-off', S.settings.showStage === false);
+  if (c.look && !c.image) {
+    $('stageImg').classList.add('hidden');
+    $('stageRig').classList.remove('hidden');
+    stageRig = new Rig($('stageRig'), c.look);
+  } else {
+    $('stageRig').classList.add('hidden');
+    $('stageImg').classList.remove('hidden');
+    $('stageImg').src = c.avatar;
+  }
+}
+
+$('stageBtn').addEventListener('click', () => {
+  S.settings.showStage = S.settings.showStage === false;
+  persist();
+  $('chatView').classList.toggle('stage-off', S.settings.showStage === false);
+});
 
 function renderMessages() {
   const box = $('messages');
@@ -334,7 +405,7 @@ function msgEl(m, index, chat) {
       tools.append(b);
     };
     if (m.role === 'model') {
-      mk('🔊', 'อ่านออกเสียง', () => { speaker.unlockAudio(); speaker.speak(m.text, { settings: S.settings, voice: c.voice }); });
+      mk('🔊', 'อ่านออกเสียง', () => { speaker.unlockAudio(); say(m.text); });
       if (index === chat.messages.length - 1 && index > 0) mk('↻', 'สุ่มคำตอบใหม่', regenerate);
     }
     mk('🗑', 'ลบข้อความ', () => {
@@ -376,8 +447,10 @@ async function generate({ inCall = false } = {}) {
   const n = Math.max(4, Number(S.settings.contextMessages) || 40);
   const history = chat.messages.slice(-n).map(m => ({ role: m.role, text: m.text }));
   let text = '';
+  setRigState('thinking');
   try {
     for await (const piece of streamChat({ settings: S.settings, system: buildSystem(c, inCall), history, signal: genAbort.signal })) {
+      if (!text) { setRigState('speaking'); if (!inCall) fakeTalk(true); }
       text += piece;
       bubble.classList.remove('typing');
       renderRich(bubble, text);
@@ -406,6 +479,8 @@ async function generate({ inCall = false } = {}) {
   } finally {
     busy = false;
     genAbort = null;
+    fakeTalk(false);
+    if (!speaker.speaking) setRigState(call.active ? 'thinking' : 'idle');
   }
 }
 
@@ -426,6 +501,13 @@ async function regenerate() {
   if (chat.messages.at(-1)?.role === 'model') chat.messages.pop();
   renderMessages();
   await generate();
+}
+
+/** อ่านออกเสียงในหน้าแชท พร้อมให้ตัวละครขยับปาก */
+async function say(text) {
+  setRigState('speaking');
+  await speaker.speak(text, { settings: S.settings, voice: charById(currentCharId)?.voice });
+  if (!call.active && !busy) setRigState('idle');
 }
 
 const input = $('input');
@@ -456,18 +538,20 @@ $('micBtn').addEventListener('click', async () => {
   speaker.unlockAudio();
   speaker.stop();
   micOn = true;
+  setRigState('listening');
   $('micBtn').classList.add('recording');
   try {
     const heard = await listener.listen({ lang: S.settings.speechLang, onInterim: t => { input.value = t; } });
     input.value = '';
     if (heard) {
       const reply = await send(heard);
-      if (reply) speaker.speak(reply, { settings: S.settings, voice: charById(currentCharId).voice });
+      if (reply) say(reply);
     }
   } catch (e) {
     toast(e.message);
   } finally {
     micOn = false;
+    if (!busy && !speaker.speaking) setRigState('idle');
     $('micBtn').classList.remove('recording');
   }
 });
@@ -559,6 +643,7 @@ function download(name, text, type) {
 const call = { active: false, muted: false, typing: false, turnBusy: false, timer: 0, start: 0, wakeLock: null };
 
 function setCallState(state, status) {
+  setRigState(state || 'idle');
   const orb = $('orb');
   orb.classList.remove('speaking', 'listening', 'thinking');
   if (state) orb.classList.add(state);
@@ -569,7 +654,10 @@ function caption(text, who) {
   el.textContent = text;
   el.classList.toggle('user', who === 'user');
 }
-speaker.onLevel = l => $('orb').style.setProperty('--level', l.toFixed(3));
+speaker.onLevel = l => {
+  $('orb').style.setProperty('--level', l.toFixed(3));
+  rigs().forEach(r => r.setLevel(l));
+};
 speaker.onFallback = msg => toast('เสียง Gemini ใช้ไม่ได้ (' + msg.slice(0, 80) + ') ใช้เสียงเบราว์เซอร์แทน', 5000);
 
 const waitUntil = async cond => { while (!cond()) await sleep(150); };
@@ -582,6 +670,11 @@ async function startCall() {
   $('callView').classList.remove('hidden');
   $('callName').textContent = c.name;
   $('callAvatar').src = c.avatar;
+  callRig?.destroy();
+  callRig = null;
+  const useRig = !!(c.look && !c.image);
+  $('orb').classList.toggle('has-rig', useRig);
+  if (useRig) callRig = new Rig($('callRig'), c.look);
   $('callBg').style.backgroundImage = `url("${c.avatar}")`;
   $('callTextForm').classList.add('hidden');
   updateCallButtons();
@@ -704,19 +797,32 @@ function endCall() {
   call.wakeLock = null;
   $('callView').classList.add('hidden');
   $('callTimer').textContent = '00:00';
+  callRig?.destroy();
+  callRig = null;
+  setRigState('idle');
   if (currentCharId) renderMessages();
 }
 
 /* ================== แก้ไขตัวละคร ================== */
 
 let editingId = null;
-let editingAvatar = null;
+let editImage = null;   // รูปที่อัปโหลด (data URL)
+let editLook = null;    // หน้าตาอนิเมะ
+let previewRig = null;
+
+const LOOK_INPUTS = { lHairC: 'hairColor', lEyeC: 'eyeColor', lOutfitC: 'outfitColor', lAccC: 'accentColor', lSkinC: 'skin' };
+const PRESET_NAMES = { mina: 'มินะ (ชมพู ทวินเทล)', yuki: 'ยูกิ (ผมเงิน)', hina: 'ฮินะ (ส้ม บ๊อบ)', rin: 'ริน (ม่วง หางม้า)', nyan: 'โมจิ (หูแมว)' };
+
+function fillSelect(sel, map, value) {
+  sel.textContent = '';
+  for (const [k, v] of Object.entries(map)) sel.append(new Option(v, k));
+  if (value != null) sel.value = value;
+}
 
 function fillVoiceSelects(selectedBrowser, selectedGemini) {
   const sel = $('cVoice');
   sel.textContent = '';
-  const auto = new Option('อัตโนมัติ (ตามภาษาที่ตั้งไว้)', '');
-  sel.append(auto);
+  sel.append(new Option('อัตโนมัติ (ตามภาษาที่ตั้งไว้)', ''));
   const lang = (S.settings.speechLang || 'th-TH').slice(0, 2);
   const voices = [...getBrowserVoices()].sort((a, b) =>
     (b.lang.startsWith(lang) - a.lang.startsWith(lang)) || a.name.localeCompare(b.name));
@@ -728,11 +834,40 @@ function fillVoiceSelects(selectedBrowser, selectedGemini) {
   g.value = selectedGemini || 'Kore';
 }
 
+function lookToForm(look) {
+  const L = sanitizeLook(look);
+  $('lHair').value = L.hair;
+  $('lOutfit').value = L.outfit;
+  $('lAcc').value = L.accessory;
+  for (const [id, k] of Object.entries(LOOK_INPUTS)) $(id).value = L[k];
+}
+
+function lookFromForm() {
+  const L = { hair: $('lHair').value, outfit: $('lOutfit').value, accessory: $('lAcc').value };
+  for (const [id, k] of Object.entries(LOOK_INPUTS)) L[k] = $(id).value;
+  return sanitizeLook(L);
+}
+
+function refreshLookPreview() {
+  const mode = $('lMode').value;
+  $('animeFields').classList.toggle('hidden', mode !== 'anime');
+  $('uploadLabel').classList.toggle('hidden', mode !== 'image');
+  $('lookPreview').classList.toggle('hidden', mode !== 'anime');
+  $('charAvatarPreview').classList.toggle('hidden', mode !== 'image');
+  if (mode === 'anime') {
+    editLook = lookFromForm();
+    if (previewRig) previewRig.setLook(editLook);
+    else previewRig = new Rig($('lookPreview'), editLook);
+  } else {
+    $('charAvatarPreview').src = editImage || lookToDataURL(editLook || PRESET_LOOKS.mina);
+  }
+}
+
 function openCharEditor(id) {
   editingId = id;
   const c = id ? charById(id) : {
-    name: '', tagline: '', persona: '', scenario: '', greeting: '', avatar: '',
-    voice: { browser: '', rate: 1, pitch: 1, gemini: 'Kore' },
+    name: '', tagline: '', persona: '', scenario: '', greeting: '',
+    look: PRESET_LOOKS.mina, voice: { browser: '', rate: 1, pitch: 1.2, gemini: 'Leda' },
   };
   $('charDlgTitle').textContent = id ? 'แก้ไขตัวละคร' : 'สร้างตัวละคร';
   $('cName').value = c.name;
@@ -745,19 +880,40 @@ function openCharEditor(id) {
   $('cRateOut').textContent = Number($('cRate').value).toFixed(2);
   $('cPitchOut').textContent = Number($('cPitch').value).toFixed(2);
   fillVoiceSelects(c.voice?.browser, c.voice?.gemini);
-  editingAvatar = c.avatar || null;
-  $('charAvatarPreview').src = editingAvatar || defaultAvatar(c.name || '?', 280);
+
+  // ตัวละครเก่าที่ไม่มีทั้ง look และ image (รูปตัวอักษร) -> ให้เป็นอนิเมะ
+  editImage = c.image || (!c.look && c.avatar && !c.avatar.startsWith('data:image/svg') ? c.avatar : null);
+  editLook = sanitizeLook(c.look || PRESET_LOOKS.mina);
+  fillSelect($('lPreset'), { '': '— เลือกแบบสำเร็จรูป —', ...PRESET_NAMES }, '');
+  fillSelect($('lHair'), HAIR_STYLES);
+  fillSelect($('lOutfit'), OUTFITS);
+  fillSelect($('lAcc'), ACCESSORIES);
+  lookToForm(editLook);
+  $('lMode').value = editImage ? 'image' : 'anime';
   $('cDelete').classList.toggle('hidden', !id);
   $('charDlg').showModal();
+  refreshLookPreview();
 }
+
+$('charDlg').addEventListener('close', () => {
+  previewRig?.destroy();
+  previewRig = null;
+  speaker.stop();
+});
+$('lMode').addEventListener('change', refreshLookPreview);
+$('lPreset').addEventListener('change', () => {
+  const k = $('lPreset').value;
+  if (!k) return;
+  lookToForm(PRESET_LOOKS[k]);
+  refreshLookPreview();
+});
+['lHair', 'lOutfit', 'lAcc', ...Object.keys(LOOK_INPUTS)].forEach(id =>
+  $(id).addEventListener('input', refreshLookPreview));
 
 $('cRate').addEventListener('input', () => { $('cRateOut').textContent = Number($('cRate').value).toFixed(2); });
 $('cPitch').addEventListener('input', () => { $('cPitchOut').textContent = Number($('cPitch').value).toFixed(2); });
-$('cName').addEventListener('input', () => {
-  if (!editingAvatar) $('charAvatarPreview').src = defaultAvatar($('cName').value || '?', 280);
-});
 
-async function resizeImage(file, size = 384) {
+async function resizeImage(file, size = 512) {
   if (!file.type.startsWith('image/')) throw new Error('กรุณาเลือกไฟล์รูปภาพ');
   if (file.size > 15 * 1024 * 1024) throw new Error('รูปใหญ่เกิน 15MB');
   const bmp = await createImageBitmap(file);
@@ -773,8 +929,8 @@ $('charAvatarFile').addEventListener('change', async e => {
   e.target.value = '';
   if (!f) return;
   try {
-    editingAvatar = await resizeImage(f);
-    $('charAvatarPreview').src = editingAvatar;
+    editImage = await resizeImage(f);
+    refreshLookPreview();
   } catch (ex) { toast(ex.message); }
 });
 
@@ -787,17 +943,25 @@ function voiceFromForm() {
   };
 }
 
-$('cTestVoice').addEventListener('click', () => {
+$('cTestVoice').addEventListener('click', async () => {
   speaker.unlockAudio();
   const name = $('cName').value || 'ตัวละคร';
   const text = $('cGreeting').value.replaceAll('{{char}}', name).replaceAll('{{user}}', S.settings.userName || '') || `สวัสดี ฉันชื่อ${name}`;
-  speaker.speak(text, { settings: S.settings, voice: voiceFromForm() });
+  const prevLevel = speaker.onLevel;
+  speaker.onLevel = l => { prevLevel(l); previewRig?.setLevel(l); };
+  previewRig?.setState('speaking');
+  await speaker.speak(text, { settings: S.settings, voice: voiceFromForm() });
+  previewRig?.setState('idle');
+  speaker.onLevel = prevLevel;
 });
 
 $('charForm').addEventListener('submit', e => {
   e.preventDefault();
   const name = $('cName').value.trim();
   if (!name) { toast('ใส่ชื่อตัวละครก่อน'); return; }
+  const mode = $('lMode').value;
+  if (mode === 'image' && !editImage) { toast('อัปโหลดรูปก่อน หรือเลือกแบบตัวอนิเมะ'); return; }
+  const look = lookFromForm();
   const data = {
     name,
     tagline: $('cTag').value.trim(),
@@ -805,8 +969,10 @@ $('charForm').addEventListener('submit', e => {
     scenario: $('cScenario').value.trim(),
     greeting: $('cGreeting').value.trim(),
     voice: voiceFromForm(),
-    avatar: editingAvatar || defaultAvatar(name, Math.floor(Math.random() * 360)),
+    look,
+    image: mode === 'image' ? editImage : null,
   };
+  data.avatar = data.image || lookToDataURL(look);
   if (editingId) {
     Object.assign(charById(editingId), data);
   } else {
@@ -814,7 +980,6 @@ $('charForm').addEventListener('submit', e => {
   }
   persist();
   $('charDlg').close();
-  speaker.stop();
   if (currentCharId) openChat(currentCharId); else renderGrid();
   toast('บันทึกตัวละครแล้ว');
 });
