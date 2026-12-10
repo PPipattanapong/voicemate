@@ -1,5 +1,5 @@
 // เสียง: ฟังเสียงผู้ใช้ (Speech-to-Text) และพูดตอบ (Text-to-Speech) ฟรีผ่านเบราว์เซอร์
-import { geminiTTS } from './llm.js';
+import { geminiTTS } from './llm.js?v=202612102212';
 
 /** ตัดส่วนท่าทาง *...* / emoji / markdown ออกก่อนอ่านออกเสียง */
 export function speakableText(text) {

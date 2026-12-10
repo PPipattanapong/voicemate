@@ -1,5 +1,5 @@
 // ตู้เซฟข้อมูล: ทุกอย่าง (API key, ตัวละคร, แชท) ถูกเข้ารหัสก่อนเก็บลง localStorage
-import { deriveKey, encryptJSON, decryptJSON, toB64, fromB64, randomSalt, ITERATIONS } from './crypto.js';
+import { deriveKey, encryptJSON, decryptJSON, toB64, fromB64, randomSalt, ITERATIONS } from './crypto.js?v=202612102212';
 
 const VAULT_KEY = 'voicemate.vault.v1';
 const FAIL_KEY = 'voicemate.fails';

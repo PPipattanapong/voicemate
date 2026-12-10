@@ -253,3 +253,9 @@ dialog::backdrop { background: #000a; backdrop-filter: blur(3px); }
 @keyframes talkPulse { 50% { filter: brightness(1.12); } }
 .orb.has-rig.speaking .ring, .orb.has-rig.listening .ring { animation-name: rippleSm; }
 @keyframes rippleSm { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.12); opacity: 0; } }
+.key-status { margin: 8px 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; background: var(--card); border: 1px solid var(--line); }
+.key-status:empty { display: none; }
+.key-status.ok { border-color: var(--ok); color: #b8ffd9; }
+.key-status.quota { border-color: #f5a524; color: #ffe1a8; }
+.key-status.busy { color: var(--muted); }
+.key-status.key, .key-status.bad, .key-status.network, .key-status.model, .key-status.other { border-color: var(--danger); color: #ffc2c8; }

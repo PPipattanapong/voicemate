@@ -1,7 +1,7 @@
-import { Vault } from './vault.js';
-import { streamChat, listModels, pickBestModel, PROVIDERS, GEMINI_VOICES } from './llm.js';
-import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices } from './voice.js';
-import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js';
+import { Vault } from './vault.js?v=202612102212';
+import { streamChat, listModels, pickBestModel, checkConnection, explainError, PROVIDERS, GEMINI_VOICES } from './llm.js?v=202612102212';
+import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices } from './voice.js?v=202612102212';
+import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js?v=202612102212';
 
 // กันเว็บอื่นเอาหน้านี้ไปฝังใน iframe (clickjacking)
 if (window.top !== window.self) {
@@ -9,6 +9,7 @@ if (window.top !== window.self) {
   throw new Error('framed');
 }
 
+export const APP_VERSION = '202612102212';
 const $ = id => document.getElementById(id);
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -135,6 +136,9 @@ async function saveNow() {
 let toastTimer = 0;
 function toast(msg, ms = 3200) {
   const t = $('toast');
+  // ให้แสดงทับหน้าต่างที่เปิดอยู่ (dialog อยู่ชั้นบนสุดของหน้า)
+  const host = document.querySelector('dialog[open]') || document.body;
+  if (t.parentElement !== host) host.append(t);
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
@@ -489,7 +493,8 @@ async function generate({ inCall = false, retried = false } = {}) {
     }
     bubble.classList.remove('typing');
     placeholder.classList.add('error');
-    bubble.textContent = '⚠ ' + e.message;
+    const x = explainError(e, S.settings);
+    bubble.textContent = '⚠ ' + x.text + (x.kind === 'key' || x.kind === 'model' || x.kind === 'other' ? '  → เปิด ⚙ ตั้งค่า ระบบจะตรวจ key ให้' : '');
     return null;
   } finally {
     busy = false;
@@ -1036,7 +1041,11 @@ function openSettings() {
   $('sAutoLock').value = s.autoLockMin;
   $('sKeyHelp').textContent = KEY_HELP[s.provider];
   $('sModelList').textContent = '';
+  setKeyStatus('idle', '');
+  $('sVersion').textContent = 'เวอร์ชัน ' + APP_VERSION;
   $('settingsDlg').showModal();
+  if (s.apiKey) runKeyCheck();
+  else setKeyStatus('idle', 'ใส่ API key แล้วระบบจะตรวจให้อัตโนมัติ');
 }
 
 function settingsFromForm() {
@@ -1064,56 +1073,60 @@ $('sProvider').addEventListener('change', () => {
   $('sModelList').textContent = '';
   if (p !== S.settings.provider) $('sKey').value = '';
   if (p !== 'gemini' && $('sTts').value === 'gemini') $('sTts').value = 'browser';
+  setKeyStatus('idle', 'ใส่ API key แล้วระบบจะตรวจให้อัตโนมัติ');
 });
 $('sKeyShow').addEventListener('click', () => {
   $('sKey').type = $('sKey').type === 'password' ? 'text' : 'password';
 });
-$('sListModels').addEventListener('click', async () => {
+function setKeyStatus(kind, text) {
+  const el = $('sStatus');
+  el.className = 'key-status ' + kind;
+  el.textContent = ({ ok: '✅ ', quota: '⚠️ ', busy: '⏳ ', idle: '' }[kind] ?? '❌ ') + text;
+}
+
+let checkSeq = 0;
+async function runKeyCheck() {
   const s = settingsFromForm();
-  if (!s.apiKey) { toast('ใส่ API key ก่อน'); return; }
-  try {
-    const models = await listModels(s);
+  const seq = ++checkSeq;
+  if (!s.apiKey) { setKeyStatus('idle', 'ใส่ API key แล้วระบบจะตรวจให้อัตโนมัติ'); return null; }
+  $('sTest').disabled = true;
+  setKeyStatus('busy', 'กำลังตรวจ…');
+  const r = await checkConnection(s, step => { if (seq === checkSeq) setKeyStatus('busy', step); });
+  if (seq !== checkSeq) return null; // มีการตรวจใหม่กว่าแล้ว
+  $('sTest').disabled = false;
+  if (r.models?.length) {
     const dl = $('sModelList');
     dl.textContent = '';
-    models.forEach(m => dl.append(new Option(m, m)));
-    toast(`พบ ${models.length} โมเดล คลิกช่องโมเดลแล้วเลือกได้เลย`);
-    if (models.length && !models.includes(s.model)) {
-      $('sModel').value = await pickBestModel(s);
-    }
-  } catch (e) { toast(e.message, 6000); }
+    r.models.forEach(m => dl.append(new Option(m, m)));
+  }
+  if (r.model) $('sModel').value = r.model;
+  setKeyStatus(r.kind, r.text);
+  return r;
+}
+
+let keyTimer = 0;
+$('sKey').addEventListener('input', () => {
+  clearTimeout(keyTimer);
+  setKeyStatus('busy', 'รอพิมพ์เสร็จ…');
+  keyTimer = setTimeout(runKeyCheck, 900);
 });
-$('sTest').addEventListener('click', async () => {
-  const s = settingsFromForm();
-  $('sTest').disabled = true;
-  $('sTest').textContent = 'กำลังทดสอบ…';
-  const ping = async st => {
-    let out = '';
-    for await (const p of streamChat({ settings: st, system: 'ตอบสั้นที่สุด', history: [{ role: 'user', text: 'พิมพ์คำว่า พร้อม' }] })) out += p;
-    return out.trim();
-  };
-  try {
-    let out;
-    try {
-      out = await ping(s);
-    } catch (e) {
-      if (e.name !== 'ModelGoneError') throw e;
-      s.model = e.suggest || await pickBestModel(s);
-      $('sModel').value = s.model;
-      out = await ping(s);
-      toast(`✅ สลับเป็นโมเดล ${s.model} แล้ว กด "บันทึก" ได้เลย`, 6000);
+$('sListModels').addEventListener('click', runKeyCheck);
+$('sTest').addEventListener('click', runKeyCheck);
+
+$('settingsForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const next = settingsFromForm();
+  const keyChanged = next.apiKey !== S.settings.apiKey || next.provider !== S.settings.provider;
+  if (next.apiKey && (keyChanged || $('sStatus').classList.contains('busy') || !$('sStatus').textContent)) {
+    const r = await runKeyCheck();
+    if (r && r.kind === 'key') {
+      setKeyStatus('bad', r.text + ' — ยังไม่ได้บันทึก แก้ key ก่อนนะ');
       return;
     }
-    toast('✅ เชื่อมต่อสำเร็จ: ' + out.slice(0, 40));
-  } catch (e) {
-    toast('❌ ' + e.message, 7000);
-  } finally {
-    $('sTest').disabled = false;
-    $('sTest').textContent = 'ทดสอบการเชื่อมต่อ';
+    if (r?.model) next.model = r.model;
   }
-});
-$('settingsForm').addEventListener('submit', e => {
-  e.preventDefault();
-  S.settings = settingsFromForm();
+  next.model = $('sModel').value.trim() || next.model;
+  S.settings = next;
   persist();
   $('settingsDlg').close();
   toast('บันทึกการตั้งค่าแล้ว (เข้ารหัสเรียบร้อย)');
