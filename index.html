@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- นโยบายความปลอดภัย: โหลดสคริปต์ได้เฉพาะจากเว็บตัวเอง และส่งข้อมูลได้เฉพาะไปยังผู้ให้บริการ AI -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai; media-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0f0b1a">
+  <title>VoiceMate</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ===== หน้าล็อก ===== -->
+<section id="lockScreen" class="lock">
+  <div class="lock-card">
+    <img src="icon.svg" alt="" class="lock-logo">
+    <h1>VoiceMate</h1>
+    <p id="lockMsg" class="muted">กำลังโหลด…</p>
+    <form id="lockForm" autocomplete="off">
+      <input id="pass" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required minlength="8">
+      <input id="pass2" type="password" placeholder="ยืนยันรหัสผ่าน" autocomplete="new-password" class="hidden">
+      <button type="submit" class="btn primary" id="lockSubmit">ปลดล็อก</button>
+    </form>
+    <p id="lockErr" class="error"></p>
+    <button id="wipeBtn" class="link hidden" type="button">ลืมรหัสผ่าน? ล้างข้อมูลทั้งหมด</button>
+  </div>
+</section>
+
+<!-- ===== แอปหลัก ===== -->
+<div id="app" class="hidden">
+  <header class="topbar">
+    <button id="homeBtn" class="brand" type="button"><img src="icon.svg" alt=""> VoiceMate</button>
+    <span class="spacer"></span>
+    <button id="settingsBtn" class="icon-btn" type="button" title="ตั้งค่า">⚙</button>
+    <button id="lockBtn" class="icon-btn" type="button" title="ล็อกทันที">🔒</button>
+  </header>
+
+  <!-- หน้ารวมตัวละคร -->
+  <main id="homeView" class="view">
+    <div class="hero">
+      <h2>เลือกคนที่อยากคุยด้วย</h2>
+      <p class="muted">แตะการ์ดเพื่อแชท หรือกด 📞 เพื่อโทรคุยด้วยเสียง</p>
+    </div>
+    <div id="charGrid" class="grid"></div>
+  </main>
+
+  <!-- หน้าแชท -->
+  <main id="chatView" class="view chat hidden">
+    <div class="chatbar">
+      <button id="backBtn" class="icon-btn" type="button" title="กลับ">‹</button>
+      <img id="chatAvatar" class="avatar sm" alt="">
+      <div class="chat-title">
+        <strong id="chatName"></strong>
+        <small id="chatTag" class="muted"></small>
+      </div>
+      <span class="spacer"></span>
+      <button id="historyBtn" class="pill" type="button">☰ แชท</button>
+      <button id="callBtn" class="icon-btn call" type="button" title="คอลเสียง">📞</button>
+    </div>
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <form id="composer" class="composer">
+      <button id="micBtn" class="icon-btn" type="button" title="กดแล้วพูด">🎤</button>
+      <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ…" maxlength="4000"></textarea>
+      <button id="sendBtn" class="icon-btn send" type="submit" title="ส่ง">➤</button>
+    </form>
+  </main>
+</div>
+
+<!-- ===== หน้าคอล (เต็มจอ) ===== -->
+<section id="callView" class="callview hidden">
+  <div class="call-bg" id="callBg"></div>
+  <div class="call-top">
+    <strong id="callName"></strong>
+    <span id="callTimer">00:00</span>
+  </div>
+  <div class="call-center">
+    <div class="orb" id="orb">
+      <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <img id="callAvatar" alt="">
+    </div>
+    <p id="callStatus" class="call-status">กำลังเชื่อมต่อ…</p>
+    <p id="callCaption" class="call-caption"></p>
+  </div>
+  <form id="callTextForm" class="call-text hidden">
+    <input id="callText" placeholder="พิมพ์แทนการพูด…" maxlength="2000" autocomplete="off">
+    <button class="btn primary" type="submit">ส่ง</button>
+  </form>
+  <div class="call-controls">
+    <button id="muteBtn" class="round" type="button" title="ปิดไมค์"><span>🎙️</span><small>ไมค์</small></button>
+    <button id="interruptBtn" class="round" type="button" title="ขัดจังหวะ"><span>✋</span><small>พูดแทรก</small></button>
+    <button id="callTypeBtn" class="round" type="button" title="พิมพ์"><span>⌨️</span><small>พิมพ์</small></button>
+    <button id="endBtn" class="round end" type="button" title="วางสาย"><span>📞</span><small>วางสาย</small></button>
+  </div>
+</section>
+
+<!-- ===== แก้ไขตัวละคร ===== -->
+<dialog id="charDlg">
+  <form id="charForm" method="dialog" class="dlg">
+    <h3 id="charDlgTitle">สร้างตัวละคร</h3>
+    <div class="avatar-edit">
+      <img id="charAvatarPreview" class="avatar lg" alt="">
+      <label class="btn">อัปโหลดรูป<input id="charAvatarFile" type="file" accept="image/*" class="hidden"></label>
+    </div>
+    <label>ชื่อ<input id="cName" required maxlength="40"></label>
+    <label>คำโปรย (สั้น ๆ)<input id="cTag" maxlength="80" placeholder="เช่น เพื่อนสนิทขี้แซว"></label>
+    <label>บุคลิก / นิสัย / วิธีพูด
+      <textarea id="cPersona" rows="5" maxlength="6000" placeholder="อธิบายตัวละคร ใช้ {{char}} แทนชื่อตัวละคร และ {{user}} แทนชื่อคุณได้"></textarea>
+    </label>
+    <label>สถานการณ์ / ฉาก
+      <textarea id="cScenario" rows="2" maxlength="2000" placeholder="เช่น {{user}} โทรหา {{char}} ตอนดึก"></textarea>
+    </label>
+    <label>ประโยคทักทายแรก
+      <textarea id="cGreeting" rows="2" maxlength="1000"></textarea>
+    </label>
+    <fieldset>
+      <legend>เสียงของตัวละคร</legend>
+      <label>เสียงเบราว์เซอร์ (ฟรีไม่จำกัด)<select id="cVoice"></select></label>
+      <div class="row">
+        <label>ความเร็ว <output id="cRateOut">1.0</output><input id="cRate" type="range" min="0.6" max="1.6" step="0.05" value="1"></label>
+        <label>ระดับเสียง <output id="cPitchOut">1.0</output><input id="cPitch" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
+      </div>
+      <label>เสียง Gemini (ถ้าเปิดใช้ในตั้งค่า)<select id="cGVoice"></select></label>
+      <button id="cTestVoice" class="btn" type="button">🔊 ทดสอบเสียง</button>
+    </fieldset>
+    <div class="dlg-actions">
+      <button id="cDelete" class="btn danger" type="button">ลบ</button>
+      <span class="spacer"></span>
+      <button class="btn" value="cancel" type="button" data-close>ยกเลิก</button>
+      <button class="btn primary" id="cSave" type="submit" value="save">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ===== แชทนี้ / แชทเก่า ===== -->
+<dialog id="historyDlg">
+  <div class="dlg">
+    <h3>แชทและตั้งค่า</h3>
+    <div class="tabs">
+      <button class="tab active" data-tab="hThis" type="button">แชทนี้</button>
+      <button class="tab" data-tab="hOld" type="button">แชทเก่า</button>
+    </div>
+    <div id="hThis" class="tabpane">
+      <button id="newChatBtn" class="btn primary wide" type="button">＋ เริ่มแชทใหม่</button>
+      <button id="editCharBtn" class="btn wide" type="button">✏️ แก้ไขตัวละครนี้</button>
+      <button id="exportChatBtn" class="btn wide" type="button">⬇️ บันทึกแชทนี้เป็นไฟล์ข้อความ</button>
+    </div>
+    <div id="hOld" class="tabpane hidden">
+      <ul id="chatList" class="list"></ul>
+      <p class="muted small" id="keepNote"></p>
+    </div>
+    <div class="dlg-actions"><span class="spacer"></span><button class="btn" type="button" data-close>ปิด</button></div>
+  </div>
+</dialog>
+
+<!-- ===== ตั้งค่า ===== -->
+<dialog id="settingsDlg">
+  <form id="settingsForm" method="dialog" class="dlg">
+    <h3>ตั้งค่า</h3>
+    <fieldset>
+      <legend>สมองของ AI</legend>
+      <label>ผู้ให้บริการ<select id="sProvider"></select></label>
+      <label>API key
+        <span class="row"><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="วาง API key ที่นี่"><button id="sKeyShow" class="btn" type="button">👁</button></span>
+      </label>
+      <p class="muted small" id="sKeyHelp"></p>
+      <label>โมเดล
+        <span class="row"><input id="sModel" list="sModelList" spellcheck="false"><button id="sListModels" class="btn" type="button">ดึงรายชื่อโมเดล</button></span>
+        <datalist id="sModelList"></datalist>
+      </label>
+      <label>ความสร้างสรรค์ <output id="sTempOut">0.9</output><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
+      <button id="sTest" class="btn" type="button">ทดสอบการเชื่อมต่อ</button>
+    </fieldset>
+    <fieldset>
+      <legend>เสียง</legend>
+      <label>เสียงพูดของตัวละคร
+        <select id="sTts">
+          <option value="browser">เสียงเบราว์เซอร์ (ฟรี ไม่จำกัด)</option>
+          <option value="gemini">Gemini TTS (เสียงสมจริง แต่โควตาฟรีน้อยมาก)</option>
+        </select>
+      </label>
+      <label>โมเดลเสียง Gemini<input id="sTtsModel" spellcheck="false"></label>
+      <label>ภาษาที่พูดใส่ไมค์
+        <select id="sLang">
+          <option value="th-TH">ไทย</option>
+          <option value="en-US">English</option>
+          <option value="ja-JP">日本語</option>
+          <option value="ko-KR">한국어</option>
+          <option value="zh-CN">中文</option>
+        </select>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>ทั่วไป</legend>
+      <label>ชื่อของคุณ (ตัวละครจะเรียกแบบนี้)<input id="sUser" maxlength="40"></label>
+      <div class="row">
+        <label>เก็บแชทล่าสุด (ต่อตัวละคร)<input id="sKeep" type="number" min="1" max="50"></label>
+        <label>ล็อกอัตโนมัติเมื่อไม่ใช้งาน (นาที)<input id="sAutoLock" type="number" min="1" max="240"></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>ความปลอดภัยและข้อมูล</legend>
+      <button id="sChangePass" class="btn wide" type="button">🔑 เปลี่ยนรหัสผ่าน</button>
+      <button id="sExport" class="btn wide" type="button">⬇️ สำรองข้อมูล (ไฟล์ที่เข้ารหัสแล้ว)</button>
+      <label class="btn wide">⬆️ กู้คืนจากไฟล์สำรอง<input id="sImport" type="file" accept=".json,application/json" class="hidden"></label>
+      <button id="sWipe" class="btn danger wide" type="button">🗑 ล้างข้อมูลทั้งหมดในเครื่องนี้</button>
+    </fieldset>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button class="btn" type="button" data-close>ยกเลิก</button>
+      <button class="btn primary" type="submit">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
