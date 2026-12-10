@@ -197,6 +197,23 @@ export function lookToDataURL(look) {
 
 let rigCount = 0;
 
+// ท่าทางสีหน้าตามอารมณ์
+const MOOD_FACE = {
+  neutral: { brow: 0, tilt: 0, blush: 0.4, smile: 0.35, eye: 1, head: 0, look: null },
+  calm: { brow: 0, tilt: 0, blush: 0.4, smile: 0.4, eye: 0.92, head: 1, look: null },
+  happy: { brow: -3, tilt: 0, blush: 0.6, smile: 1, eye: 0.86, head: 2, look: null },
+  excited: { brow: -5, tilt: 0, blush: 0.7, smile: 1, eye: 1.1, head: 0, look: null, bounce: 1 },
+  shy: { brow: 0, tilt: 9, blush: 1, smile: 0.45, eye: 0.82, head: 5, look: { x: -0.75, y: 0.45 }, hearts: 0.25 },
+  teasing: { brow: -2, tilt: -7, blush: 0.55, smile: 0.85, eye: 0.88, head: -5, look: null, wink: 1 },
+  love: { brow: -2, tilt: 4, blush: 1, smile: 0.9, eye: 0.78, head: 4, look: null, hearts: 1 },
+  sad: { brow: 1, tilt: 14, blush: 0.25, smile: -0.8, eye: 0.78, head: 3, look: { x: 0.1, y: 0.7 } },
+  angry: { brow: 3, tilt: -15, blush: 0.8, smile: -0.55, eye: 0.88, head: -2, look: null },
+  surprised: { brow: -8, tilt: 3, blush: 0.5, smile: 0, eye: 1.18, head: 0, look: null, oMouth: 0.45 },
+  sleepy: { brow: 1, tilt: 5, blush: 0.4, smile: 0.2, eye: 0.42, head: 7, look: { x: 0, y: 0.3 } },
+  whisper: { brow: -1, tilt: 4, blush: 0.85, smile: 0.5, eye: 0.82, head: 6, look: null },
+};
+export const RIG_MOODS = Object.keys(MOOD_FACE);
+
 /** ตัวละครที่ขยับได้ */
 export class Rig {
   constructor(container, look) {
@@ -211,6 +228,11 @@ export class Rig {
     this.nextSaccade = 0;
     this.pointer = null;
     this.raf = 0;
+    this.mood = 'neutral';
+    this.face = { ...MOOD_FACE.neutral };
+    this.nextWink = 0;
+    this.winkStart = -1;
+    this.nextHeart = 0;
     this.setLook(look);
     this._onMove = e => {
       const r = this.container.getBoundingClientRect();
@@ -236,12 +258,25 @@ export class Rig {
       eyes: all('eye'), irises: all('iris'), blush: all('blush'),
       sway: ['lockL', 'lockR', 'tailL', 'tailR', 'backhair'].map(q).filter(Boolean),
     };
+    [this.el.browL, this.el.browR] = this.el.brows ? [...this.el.brows.children] : [];
   }
 
   /** ความดังของเสียงพูด 0..1 (ใช้ขยับปาก) */
   setLevel(l) { this.level = l; }
   /** idle | listening | thinking | speaking */
   setState(s) { this.state = s; }
+  /** happy | shy | teasing | love | sad | angry | surprised | excited | calm | sleepy | whisper */
+  setMood(m) { this.mood = MOOD_FACE[m] ? m : 'neutral'; }
+
+  _heart() {
+    const h = document.createElement('span');
+    h.className = 'rig-heart';
+    h.textContent = Math.random() < 0.8 ? '♥' : '✦';
+    h.style.left = (30 + Math.random() * 40) + '%';
+    h.style.setProperty('--drift', (Math.random() * 60 - 30) + 'px');
+    this.container.append(h);
+    setTimeout(() => h.remove(), 2600);
+  }
 
   _pivot(el) {
     const p = (el.dataset.pivot || '200,250').split(',').map(Number);
@@ -253,6 +288,14 @@ export class Rig {
     if (document.hidden || !this.container.isConnected || !this.container.offsetParent) return;
     const t = now / 1000;
     const st = this.state;
+    const target = MOOD_FACE[this.mood] || MOOD_FACE.neutral;
+    const f = this.face;
+    for (const k of ['brow', 'tilt', 'blush', 'smile', 'eye', 'head']) f[k] += (target[k] - f[k]) * 0.08;
+    f.oMouth = (f.oMouth || 0) + ((target.oMouth || 0) - (f.oMouth || 0)) * 0.1;
+    if (target.hearts && now > this.nextHeart) {
+      this.nextHeart = now + 700 + Math.random() * 1400 / target.hearts;
+      if (Math.random() < target.hearts) this._heart();
+    }
 
     // ปาก: ทำให้ลื่นขึ้น
     this.smooth += (this.level - this.smooth) * 0.45;
@@ -260,6 +303,7 @@ export class Rig {
 
     // สายตา: ตามเมาส์ / มองขึ้นเวลาคิด / กลอกตาสุ่มเวลาว่าง
     if (st === 'thinking') this.target = { x: 0.55, y: -0.8 };
+    else if (target.look && st !== 'listening' && !(this.pointer && now - this.pointer.t < 1200)) this.target = target.look;
     else if (this.pointer && now - this.pointer.t < 2500) this.target = { x: this.pointer.x, y: this.pointer.y };
     else if (now > this.nextSaccade) {
       this.target = st === 'idle' ? { x: (Math.random() - 0.5) * 1.2, y: (Math.random() - 0.5) * 0.6 } : { x: 0, y: 0 };
@@ -272,10 +316,12 @@ export class Rig {
     const breathe = Math.sin(t * 1.7);
     let angle = Math.sin(t * 0.55) * 2.2 + Math.sin(t * 1.3) * 0.6 + this.look.x * 4;
     if (st === 'thinking') angle += 5;
+    angle += f.head;
+    const bounce = target.bounce ? Math.abs(Math.sin(t * 5)) * 4 : 0;
     if (st === 'listening') angle += Math.sin(t * 0.9) * 1.5 - 3;
     const nod = st === 'speaking' ? open * 5 + Math.sin(t * 7) * open * 1.5 : 0;
     const [hx, hy] = this._pivot(this.el.head);
-    const headT = `translate(${(this.look.x * 5).toFixed(2)},${(breathe * 1.6 + nod + this.look.y * 3).toFixed(2)}) rotate(${angle.toFixed(2)},${hx},${hy})`;
+    const headT = `translate(${(this.look.x * 5).toFixed(2)},${(breathe * 1.6 + nod + this.look.y * 3 - bounce).toFixed(2)}) rotate(${angle.toFixed(2)},${hx},${hy})`;
     this.el.head.setAttribute('transform', headT);
     this.el.headback.setAttribute('transform', headT);
     this.el.body.setAttribute('transform', `translate(0,${(breathe * 1.2).toFixed(2)})`);
@@ -299,21 +345,40 @@ export class Rig {
       } else lid = Math.max(0.08, Math.abs(1 - p));
     }
     if (st === 'speaking' && open > 0.7) lid = Math.min(lid, 0.92);
-    this.el.eyes.forEach(e => {
+    // ขยิบตา (ตอนแกล้ง/ยั่ว)
+    let wink = 1;
+    if (target.wink && now > this.nextWink && this.winkStart < 0) this.winkStart = now;
+    if (this.winkStart >= 0) {
+      const p = (now - this.winkStart) / 260;
+      if (p >= 2) { this.winkStart = -1; this.nextWink = now + 3500 + Math.random() * 4000; }
+      else wink = Math.max(0.06, Math.abs(1 - p));
+    }
+    const eyeOpen = f.eye;
+    const wide = eyeOpen > 1 ? eyeOpen : 1;
+    this.el.eyes.forEach((e, i) => {
       const cy = Number(e.dataset.cy) - 6;
-      e.setAttribute('transform', `translate(0,${cy}) scale(1,${lid.toFixed(3)}) translate(0,${-cy})`);
+      const cx = i === 0 ? 166 : 234;
+      const l = Math.max(0.05, lid * Math.min(1, eyeOpen) * (i === 1 ? wink : 1));
+      e.setAttribute('transform', `translate(${cx},${cy}) scale(${wide.toFixed(3)},${(l * wide).toFixed(3)}) translate(${-cx},${-cy})`);
     });
+    this.el.blush.forEach(b => b.setAttribute('opacity', (0.15 + f.blush * 0.6).toFixed(3)));
     this.el.irises.forEach(e => e.setAttribute('transform', `translate(${(this.look.x * 6).toFixed(2)},${(this.look.y * 4).toFixed(2)})`));
-    this.el.brows.setAttribute('transform', `translate(0,${st === 'listening' ? -4 : st === 'thinking' ? -2 : open * -2})`);
+    const by = f.brow + (st === 'listening' ? -4 : st === 'thinking' ? -2 : open * -2);
+    this.el.brows.setAttribute('transform', `translate(0,${by.toFixed(2)})`);
+    this.el.browL?.setAttribute('transform', `rotate(${(-f.tilt).toFixed(2)},176,181)`);
+    this.el.browR?.setAttribute('transform', `rotate(${(f.tilt).toFixed(2)},224,181)`);
 
-    // ปาก
-    const w = 12 + open * 3;
-    const top = 276 - open * 2;
-    const bottom = 279 + open * 16;
+    // ปาก (ยิ้ม/บึ้ง ตามอารมณ์ + เปิดตามเสียง)
+    const sm = f.smile;
+    const openAll = Math.max(open, f.oMouth);
+    const w = 12 + openAll * 3 - (f.oMouth > 0.2 ? 4 : 0);
+    const corner = 276 - sm * 3;
+    const top = 276 - openAll * 2 + sm * 1.5;
+    const bottom = 279 + openAll * 16 + sm * 3;
     this.el.mouth.setAttribute('d',
-      open < 0.05
-        ? 'M188,276 Q200,283 212,276 Q200,279 188,276 Z'
-        : `M${200 - w},${top} Q200,${top - 2} ${200 + w},${top} Q${200 + w * 0.6},${bottom} 200,${bottom} Q${200 - w * 0.6},${bottom} ${200 - w},${top} Z`);
+      openAll < 0.05
+        ? `M188,${corner.toFixed(1)} Q200,${(276 + 8 * sm).toFixed(1)} 212,${corner.toFixed(1)} Q200,${(276 + 8 * sm - 3).toFixed(1)} 188,${corner.toFixed(1)} Z`
+        : `M${200 - w},${corner.toFixed(1)} Q200,${top.toFixed(1)} ${200 + w},${corner.toFixed(1)} Q${200 + w * 0.6},${bottom.toFixed(1)} 200,${bottom.toFixed(1)} Q${200 - w * 0.6},${bottom.toFixed(1)} ${200 - w},${corner.toFixed(1)} Z`);
     this.el.tongue.setAttribute('opacity', open > 0.25 ? '1' : '0');
     this.el.tongue.setAttribute('transform', `translate(0,${(open * 10).toFixed(2)})`);
   }

@@ -3,20 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- นโยบายความปลอดภัย: โหลดสคริปต์ได้เฉพาะจากเว็บตัวเอง และส่งข้อมูลได้เฉพาะไปยังผู้ให้บริการ AI -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai; media-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <!-- นโยบายความปลอดภัย: โหลดสคริปต์ได้เฉพาะจากเว็บตัวเอง และส่งข้อมูลได้เฉพาะไปยังผู้ให้บริการ AI / เสียง -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://api.elevenlabs.io https://*.tts.speech.microsoft.com; media-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#0f0b1a">
+  <meta name="theme-color" content="#0d0918">
   <title>VoiceMate</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="css/style.css?v=202612102231">
+  <link rel="stylesheet" href="css/style.css?v=202612102305">
 </head>
 <body>
 
 <!-- ===== หน้าล็อก ===== -->
 <section id="lockScreen" class="lock">
+  <div class="lock-glow"></div>
   <div class="lock-card">
     <img src="icon.svg" alt="" class="lock-logo">
     <h1>VoiceMate</h1>
@@ -43,8 +44,14 @@
   <!-- หน้ารวมตัวละคร -->
   <main id="homeView" class="view">
     <div class="hero">
-      <h2>เลือกคนที่อยากคุยด้วย</h2>
-      <p class="muted">แตะการ์ดเพื่อแชท หรือกด 📞 เพื่อโทรคุยด้วยเสียง</p>
+      <div>
+        <h2>วันนี้อยากอยู่กับใคร?</h2>
+        <p class="muted">แตะการ์ดเพื่อเริ่มคุย หรือกด 📞 เพื่อคุยด้วยเสียงแบบเต็มจอ</p>
+      </div>
+      <div class="hero-actions">
+        <input id="searchChar" type="search" placeholder="ค้นหาตัวละคร…" autocomplete="off">
+        <label class="btn" title="นำเข้าการ์ดจาก JanitorAI / SillyTavern (.json หรือ .png)">⬆️ นำเข้าการ์ด<input id="importCard" type="file" accept=".json,.png,application/json,image/png" class="hidden"></label>
+      </div>
     </div>
     <div id="charGrid" class="grid"></div>
   </main>
@@ -61,21 +68,23 @@
       <span class="spacer"></span>
       <button id="autoSpeakBtn" class="icon-btn" type="button" title="พูดออกเสียงอัตโนมัติ">🔊</button>
       <button id="stageBtn" class="icon-btn" type="button" title="ซ่อน/แสดงตัวละคร">👁</button>
-      <button id="historyBtn" class="pill" type="button">☰ แชท</button>
-      <button id="callBtn" class="icon-btn call" type="button" title="คอลเสียง">📞</button>
+      <button id="historyBtn" class="icon-btn" type="button" title="แชทและตั้งค่าตัวละคร">☰</button>
+      <button id="callBtn" class="icon-btn call" type="button" title="คุยด้วยเสียง">📞</button>
     </div>
     <div class="chat-body">
       <div id="stage" class="stage">
+        <div class="particles" id="particles"></div>
         <div id="stageRig" class="rig"></div>
         <img id="stageImg" class="stage-img hidden" alt="">
+        <span id="moodBadge" class="mood-badge hidden"></span>
       </div>
       <div class="chat-col">
         <div id="messages" class="messages" aria-live="polite"></div>
-    <form id="composer" class="composer">
-      <button id="micBtn" class="icon-btn" type="button" title="กดแล้วพูด">🎤</button>
-      <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ…" maxlength="4000"></textarea>
-      <button id="sendBtn" class="icon-btn send" type="submit" title="ส่ง">➤</button>
-    </form>
+        <form id="composer" class="composer">
+          <button id="micBtn" class="icon-btn" type="button" title="กดแล้วพูด">🎤</button>
+          <textarea id="input" rows="1" placeholder="พิมพ์ข้อความ… (ใส่ *ท่าทาง* ได้)" maxlength="4000"></textarea>
+          <button id="sendBtn" class="icon-btn send" type="submit" title="ส่ง">➤</button>
+        </form>
       </div>
     </div>
   </main>
@@ -142,32 +151,39 @@
         </div>
       </div>
     </fieldset>
-    <label>ชื่อ<input id="cName" required maxlength="40"></label>
-    <label>คำโปรย (สั้น ๆ)<input id="cTag" maxlength="80" placeholder="เช่น เพื่อนสนิทขี้แซว"></label>
-    <label>บุคลิก / นิสัย / วิธีพูด
-      <textarea id="cPersona" rows="5" maxlength="6000" placeholder="อธิบายตัวละคร ใช้ {{char}} แทนชื่อตัวละคร และ {{user}} แทนชื่อคุณได้"></textarea>
-    </label>
-    <label>สถานการณ์ / ฉาก
-      <textarea id="cScenario" rows="2" maxlength="2000" placeholder="เช่น {{user}} โทรหา {{char}} ตอนดึก"></textarea>
-    </label>
-    <label>ประโยคทักทายแรก
-      <textarea id="cGreeting" rows="2" maxlength="1000"></textarea>
-    </label>
+    <fieldset>
+      <legend>ตัวตน</legend>
+      <label>ชื่อ<input id="cName" required maxlength="40"></label>
+      <label>คำโปรย (สั้น ๆ)<input id="cTag" maxlength="80" placeholder="เช่น เพื่อนสนิทขี้แซว"></label>
+      <label>บุคลิก / นิสัย / วิธีพูด
+        <textarea id="cPersona" rows="5" maxlength="8000" placeholder="อธิบายตัวละคร ใช้ {{char}} แทนชื่อตัวละคร และ {{user}} แทนชื่อคุณได้"></textarea>
+      </label>
+      <label>ฉาก / สถานการณ์
+        <textarea id="cScenario" rows="2" maxlength="3000" placeholder="เช่น {{char}} นั่งข้าง ๆ {{user}} บนโซฟา"></textarea>
+      </label>
+      <label>ประโยคทักทายแรก
+        <textarea id="cGreeting" rows="2" maxlength="2000"></textarea>
+      </label>
+      <label>ตัวอย่างบทสนทนา (ไม่ใส่ก็ได้ ช่วยให้พูดเหมือนตัวละครมากขึ้น)
+        <textarea id="cExamples" rows="3" maxlength="6000" placeholder="{{user}}: วันนี้ทำอะไร&#10;{{char}}: *ยิ้มกว้าง* ก็รอเธออยู่ไง~"></textarea>
+      </label>
+    </fieldset>
     <fieldset>
       <legend>เสียงของตัวละคร</legend>
-      <label>เสียงเบราว์เซอร์ (ฟรีไม่จำกัด)<select id="cVoice"></select></label>
-      <p class="muted small" id="cVoiceHint"></p>
+      <label>โทนเสียง / อารมณ์หลัก (ใช้กับเสียง AI)<input id="cTone" maxlength="120" placeholder="เช่น อ่อนหวาน ขี้เล่น เสียงใส"></label>
       <div class="row">
         <label>ความเร็ว <output id="cRateOut">1.0</output><input id="cRate" type="range" min="0.85" max="1.2" step="0.01" value="1"></label>
         <label>ระดับเสียง <output id="cPitchOut">1.0</output><input id="cPitch" type="range" min="0.8" max="1.4" step="0.01" value="1"></label>
       </div>
-      <label>เสียง Gemini (ถ้าเปิดใช้ในตั้งค่า)<select id="cGVoice"></select></label>
+      <div id="voiceEngineFields"></div>
       <button id="cTestVoice" class="btn" type="button">🔊 ทดสอบเสียง</button>
+      <p class="muted small" id="cVoiceHint"></p>
     </fieldset>
     <div class="dlg-actions">
       <button id="cDelete" class="btn danger" type="button">ลบ</button>
+      <button id="cExport" class="btn" type="button" title="ส่งออกการ์ดตัวละคร">⬇️</button>
       <span class="spacer"></span>
-      <button class="btn" value="cancel" type="button" data-close>ยกเลิก</button>
+      <button class="btn" type="button" data-close>ยกเลิก</button>
       <button class="btn primary" id="cSave" type="submit" value="save">บันทึก</button>
     </div>
   </form>
@@ -198,16 +214,31 @@
 <dialog id="settingsDlg">
   <form id="settingsForm" method="dialog" class="dlg">
     <h3>ตั้งค่า</h3>
-    <fieldset>
-      <legend>สมองของ AI</legend>
+    <div class="tabs">
+      <button class="tab active" data-tab="tBrain" type="button">🧠 สมอง AI</button>
+      <button class="tab" data-tab="tVoice" type="button">🔊 เสียง</button>
+      <button class="tab" data-tab="tGeneral" type="button">⚙ ทั่วไป</button>
+    </div>
+
+    <div id="tBrain" class="tabpane">
       <label>ผู้ให้บริการ<select id="sProvider"></select></label>
       <label>API key
         <span class="row"><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="วาง API key ที่นี่"><button id="sKeyShow" class="btn" type="button">👁</button></span>
       </label>
       <p class="muted small" id="sKeyHelp"></p>
+      <p id="sStatus" class="key-status" aria-live="polite"></p>
       <label>โมเดล
         <span class="row"><input id="sModel" list="sModelList" spellcheck="false"><button id="sListModels" class="btn" type="button">หาโมเดลที่ใช้ได้</button></span>
         <datalist id="sModelList"></datalist>
+      </label>
+      <button id="sTest" class="btn wide" type="button">ตรวจ key และทดสอบการเชื่อมต่อ</button>
+      <label>ความยาวคำตอบ
+        <select id="sLength">
+          <option value="short">สั้น (1-2 ประโยค)</option>
+          <option value="medium">กลาง (3-4 ประโยค)</option>
+          <option value="long">ยาว (1-2 ย่อหน้า)</option>
+          <option value="xlong">ยาวมาก (บรรยายเต็มที่)</option>
+        </select>
       </label>
       <label>ความสร้างสรรค์ <output id="sTempOut">0.9</output><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
       <label>ตัวกรองเนื้อหาของ Gemini
@@ -217,22 +248,29 @@
         </select>
       </label>
       <label>คำสั่งเพิ่มเติมสำหรับทุกตัวละคร (เหมือน Custom Prompt ของ JanitorAI)
-        <textarea id="sCustom" rows="3" maxlength="4000" placeholder="เช่น ตอบยาวขึ้น บรรยายละเอียด ใช้คำหวาน ๆ เรียกฉันว่าที่รัก ฯลฯ"></textarea>
+        <textarea id="sCustom" rows="3" maxlength="4000" placeholder="เช่น บรรยายละเอียด ใช้คำหวาน ๆ เรียกฉันว่าที่รัก ฯลฯ"></textarea>
       </label>
-      <p id="sStatus" class="key-status" aria-live="polite"></p>
-      <button id="sTest" class="btn" type="button">ตรวจ key และทดสอบการเชื่อมต่อ</button>
-    </fieldset>
-    <fieldset>
-      <legend>เสียง</legend>
-      <label>เสียงพูดของตัวละคร
-        <select id="sTts">
-          <option value="browser">เสียงเบราว์เซอร์ (ฟรี ไม่จำกัด)</option>
-          <option value="gemini">Gemini TTS (เสียงสมจริง แต่โควตาฟรีน้อยมาก)</option>
-        </select>
-      </label>
+    </div>
+
+    <div id="tVoice" class="tabpane hidden">
+      <label>เครื่องเสียง (ระบบพูด)<select id="sTts"></select></label>
+      <div id="engAzure" class="eng hidden">
+        <p class="muted small">สมัครฟรีที่ portal.azure.com → สร้าง <b>Speech service</b> (Pricing tier <b>Free F0</b>) → เปิด Keys and Endpoint แล้วคัดลอก KEY 1 กับ Location</p>
+        <label>Azure Speech key<input id="sAzureKey" type="password" autocomplete="off" spellcheck="false"></label>
+        <label>Region (Location)<select id="sAzureRegion"></select></label>
+      </div>
+      <div id="engEleven" class="eng hidden">
+        <p class="muted small">สมัครฟรีที่ elevenlabs.io → รูปโปรไฟล์ → API Keys → Create (ฟรี ~10,000 ตัวอักษร/เดือน)</p>
+        <label>ElevenLabs API key<input id="sElevenKey" type="password" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div id="engGemini" class="eng hidden">
+        <p class="muted small">ใช้ key เดียวกับ Gemini ในแท็บสมอง AI ได้เลย (ถ้าใช้ผู้ให้บริการอื่น ใส่ key ของ Gemini ที่นี่)</p>
+        <label>Gemini key สำหรับเสียง (ไม่ใส่ก็ได้)<input id="sGeminiTtsKey" type="password" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p id="sTtsStatus" class="key-status" aria-live="polite"></p>
+      <button id="sTtsTest" class="btn wide" type="button">🔊 ตรวจและทดสอบเสียง</button>
       <label class="check"><input id="sAutoSpeak" type="checkbox"> พูดออกเสียงอัตโนมัติทุกข้อความ</label>
       <label>ความเร็วพูดโดยรวม <output id="sRateOut">1.00</output><input id="sRate" type="range" min="0.85" max="1.2" step="0.01"></label>
-      <label>โมเดลเสียง Gemini<input id="sTtsModel" spellcheck="false"></label>
       <label>ภาษาที่พูดใส่ไมค์
         <select id="sLang">
           <option value="th-TH">ไทย</option>
@@ -242,23 +280,22 @@
           <option value="zh-CN">中文</option>
         </select>
       </label>
-    </fieldset>
-    <fieldset>
-      <legend>ทั่วไป</legend>
+    </div>
+
+    <div id="tGeneral" class="tabpane hidden">
       <label>ชื่อของคุณ (ตัวละครจะเรียกแบบนี้)<input id="sUser" maxlength="40"></label>
+      <label>เกี่ยวกับคุณ (ให้ตัวละครรู้จัก ไม่ใส่ก็ได้)<textarea id="sPersona" rows="2" maxlength="2000" placeholder="เช่น ผู้ชาย อายุ 22 ชอบอนิเมะ"></textarea></label>
       <div class="row">
         <label>เก็บแชทล่าสุด (ต่อตัวละคร)<input id="sKeep" type="number" min="1" max="50"></label>
-        <label>ล็อกอัตโนมัติเมื่อไม่ใช้งาน (นาที)<input id="sAutoLock" type="number" min="1" max="240"></label>
+        <label>ล็อกอัตโนมัติ (นาที)<input id="sAutoLock" type="number" min="1" max="240"></label>
       </div>
-    </fieldset>
-    <fieldset>
-      <legend>ความปลอดภัยและข้อมูล</legend>
       <button id="sChangePass" class="btn wide" type="button">🔑 เปลี่ยนรหัสผ่าน</button>
       <button id="sExport" class="btn wide" type="button">⬇️ สำรองข้อมูล (ไฟล์ที่เข้ารหัสแล้ว)</button>
       <label class="btn wide">⬆️ กู้คืนจากไฟล์สำรอง<input id="sImport" type="file" accept=".json,application/json" class="hidden"></label>
       <button id="sWipe" class="btn danger wide" type="button">🗑 ล้างข้อมูลทั้งหมดในเครื่องนี้</button>
-    </fieldset>
-    <p class="muted small" id="sVersion"></p>
+      <p class="muted small" id="sVersion"></p>
+    </div>
+
     <div class="dlg-actions">
       <span class="spacer"></span>
       <button class="btn" type="button" data-close>ยกเลิก</button>
@@ -269,6 +306,6 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<script type="module" src="js/app.js?v=202612102231"></script>
+<script type="module" src="js/app.js?v=202612102305"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // เชื่อมต่อ AI: Google Gemini (ฟรี) หรือ API แบบ OpenAI (Groq / OpenRouter)
-import { fromB64 } from './crypto.js?v=202612102231';
+import { fromB64 } from './crypto.js?v=202612102305';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -85,7 +85,7 @@ export async function* streamChat({ settings, system, history, signal }) {
     if (contents.length && contents[0].role === 'model') {
       contents.unshift({ role: 'user', parts: [{ text: '(เริ่มบทสนทนา)' }] });
     }
-    const generationConfig = { temperature: settings.temperature ?? 0.9, maxOutputTokens: 1024 };
+    const generationConfig = { temperature: settings.temperature ?? 0.9, maxOutputTokens: settings.maxTokens || 2048 };
     // ปิดโหมด "คิด" ของ 2.5 Flash เพื่อให้ตอบไวขึ้นตอนคุยเสียง
     if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
     const res = await fetch(`${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
@@ -112,7 +112,7 @@ export async function* streamChat({ settings, system, history, signal }) {
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, messages, stream: true, temperature: settings.temperature ?? 0.9, max_tokens: 1024 }),
+    body: JSON.stringify({ model, messages, stream: true, temperature: settings.temperature ?? 0.9, max_tokens: settings.maxTokens || 2048 }),
     signal,
   });
   if (!res.ok) throw await failure(res);
@@ -166,7 +166,7 @@ export function explainError(e, settings) {
  * ตรวจครบวงจร: รูปแบบ key -> key ใช้ได้ไหม -> เลือกโมเดลที่ใช้ได้ -> ลองคุยจริง 1 ครั้ง
  * คืน { ok, kind, text, model, models }
  */
-export async function checkConnection(settings, onStep = () => {}) {
+export async function checkConnection(settings, onStep = () => {}, { deep = true } = {}) {
   const provider = settings.provider || 'gemini';
   const key = (settings.apiKey || '').trim();
   if (!key) return { ok: false, kind: 'key', text: 'ยังไม่ได้ใส่ API key' };
@@ -186,6 +186,7 @@ export async function checkConnection(settings, onStep = () => {}) {
 
   const ranked = rankModels(models, provider);
   let model = models.includes(settings.model) ? settings.model : ranked[0];
+  if (!deep) return { ok: true, kind: 'ok', model, models, text: `key ใช้ได้ ✓ โมเดล ${model} (มีให้เลือก ${models.length} โมเดล)` };
   const tryOrder = [model, ...ranked.filter(m => m !== model)].slice(0, 4);
   let lastErr = null;
   for (const m of tryOrder) {
