@@ -4,10 +4,28 @@ import { fromB64 } from './crypto.js';
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const PROVIDERS = {
-  gemini: { label: 'Google Gemini (ฟรี แนะนำ)', model: 'gemini-2.5-flash' },
+  gemini: { label: 'Google Gemini (ฟรี แนะนำ)', model: 'gemini-3.5-flash' },
   groq: { label: 'Groq (ฟรี เร็วมาก)', model: 'llama-3.3-70b-versatile', base: 'https://api.groq.com/openai/v1' },
   openrouter: { label: 'OpenRouter (มีโมเดลฟรี)', model: 'meta-llama/llama-3.3-70b-instruct:free', base: 'https://openrouter.ai/api/v1' },
 };
+
+/** ข้อผิดพลาดเมื่อโมเดลถูกปิด/ไม่มีแล้ว พร้อมชื่อโมเดลที่ Google แนะนำ (ถ้ามี) */
+export class ModelGoneError extends Error {
+  constructor(message, suggest) {
+    super(message);
+    this.name = 'ModelGoneError';
+    this.suggest = suggest || null;
+  }
+}
+
+async function failure(res) {
+  const msg = await errorText(res);
+  if (res.status === 404 || /no longer available|not found for API version|is not supported for generateContent/i.test(msg)) {
+    const suggest = msg.match(/use (?:models\/)?(gemini-[\w.-]+)/i)?.[1]?.replace(/\.$/, '');
+    return new ModelGoneError(msg, suggest);
+  }
+  return new Error(msg);
+}
 
 async function errorText(res) {
   let msg = `${res.status}`;
@@ -17,7 +35,6 @@ async function errorText(res) {
   } catch { /* ignore */ }
   if (res.status === 429) msg = 'ใช้เกินโควตาฟรีชั่วคราว รอสักครู่แล้วลองใหม่ (' + msg + ')';
   if (res.status === 400 && /API key/i.test(msg)) msg = 'API key ไม่ถูกต้อง (' + msg + ')';
-  if (res.status === 404) msg = 'ไม่พบโมเดลนี้ ลองกด "ดึงรายชื่อโมเดล" ในตั้งค่า (' + msg + ')';
   return msg;
 }
 
@@ -69,7 +86,7 @@ export async function* streamChat({ settings, system, history, signal }) {
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig }),
       signal,
     });
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw await failure(res);
     yield* readSSE(res, j => {
       const cand = j.candidates?.[0];
       if (cand?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason) {
@@ -90,8 +107,20 @@ export async function* streamChat({ settings, system, history, signal }) {
     body: JSON.stringify({ model, messages, stream: true, temperature: settings.temperature ?? 0.9, max_tokens: 1024 }),
     signal,
   });
-  if (!res.ok) throw new Error(await errorText(res));
+  if (!res.ok) throw await failure(res);
   yield* readSSE(res, j => j.choices?.[0]?.delta?.content || '');
+}
+
+/** เลือกโมเดลแชทที่ดีที่สุดที่ key นี้ใช้ได้ (ใหม่สุด, flash ก่อน flash-lite) */
+export async function pickBestModel(settings) {
+  const models = await listModels(settings);
+  if (!models.length) throw new Error('ไม่พบโมเดลที่ใช้ได้กับ API key นี้');
+  if ((settings.provider || 'gemini') !== 'gemini') return models[0];
+  const ver = m => Number(m.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
+  const score = m => ver(m) * 10
+    + (/flash/.test(m) ? 5 : 0) - (/lite/.test(m) ? 2 : 0)
+    - (/preview|exp|latest/.test(m) ? 3 : 0) - (/pro/.test(m) ? 4 : 0);
+  return [...models].sort((a, b) => score(b) - score(a))[0];
 }
 
 /** ดึงรายชื่อโมเดลที่ใช้ได้จริงกับ key นี้ */

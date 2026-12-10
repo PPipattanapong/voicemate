@@ -1,5 +1,5 @@
 import { Vault } from './vault.js';
-import { streamChat, listModels, PROVIDERS, GEMINI_VOICES } from './llm.js';
+import { streamChat, listModels, pickBestModel, PROVIDERS, GEMINI_VOICES } from './llm.js';
 import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices } from './voice.js';
 import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js';
 
@@ -432,7 +432,7 @@ function buildSystem(c, inCall) {
 }
 
 /** ให้ AI ตอบ (สตรีมทีละท่อน) คืนข้อความคำตอบ หรือ null ถ้าล้มเหลว */
-async function generate({ inCall = false } = {}) {
+async function generate({ inCall = false, retried = false } = {}) {
   const c = charById(currentCharId);
   const chat = currentChat();
   busy = true;
@@ -464,6 +464,21 @@ async function generate({ inCall = false } = {}) {
     renderMessages();
     return text;
   } catch (e) {
+    if (e.name === 'ModelGoneError' && !retried && !text) {
+      // โมเดลถูกปิด -> สลับไปโมเดลที่ใช้ได้อัตโนมัติแล้วลองใหม่
+      placeholder.remove();
+      try {
+        const next = e.suggest || await pickBestModel(S.settings);
+        if (next && next !== S.settings.model) {
+          toast(`โมเดล ${S.settings.model} ใช้ไม่ได้แล้ว สลับเป็น ${next} ให้อัตโนมัติ`, 5000);
+          S.settings.model = next;
+          persist();
+          busy = false;
+          return generate({ inCall, retried: true });
+        }
+      } catch (e2) { console.warn(e2); }
+      box.append(placeholder);
+    }
     if (e.name === 'AbortError') {
       if (text.trim()) {
         chat.messages.push({ role: 'model', text: text.trim(), t: Date.now() });
@@ -1063,8 +1078,7 @@ $('sListModels').addEventListener('click', async () => {
     models.forEach(m => dl.append(new Option(m, m)));
     toast(`พบ ${models.length} โมเดล คลิกช่องโมเดลแล้วเลือกได้เลย`);
     if (models.length && !models.includes(s.model)) {
-      const pick = models.find(m => /flash/.test(m) && !/lite|preview|exp/.test(m)) || models[0];
-      $('sModel').value = pick;
+      $('sModel').value = await pickBestModel(s);
     }
   } catch (e) { toast(e.message, 6000); }
 });
@@ -1072,10 +1086,24 @@ $('sTest').addEventListener('click', async () => {
   const s = settingsFromForm();
   $('sTest').disabled = true;
   $('sTest').textContent = 'กำลังทดสอบ…';
-  try {
+  const ping = async st => {
     let out = '';
-    for await (const p of streamChat({ settings: s, system: 'ตอบสั้นที่สุด', history: [{ role: 'user', text: 'พิมพ์คำว่า พร้อม' }] })) out += p;
-    toast('✅ เชื่อมต่อสำเร็จ: ' + out.trim().slice(0, 40));
+    for await (const p of streamChat({ settings: st, system: 'ตอบสั้นที่สุด', history: [{ role: 'user', text: 'พิมพ์คำว่า พร้อม' }] })) out += p;
+    return out.trim();
+  };
+  try {
+    let out;
+    try {
+      out = await ping(s);
+    } catch (e) {
+      if (e.name !== 'ModelGoneError') throw e;
+      s.model = e.suggest || await pickBestModel(s);
+      $('sModel').value = s.model;
+      out = await ping(s);
+      toast(`✅ สลับเป็นโมเดล ${s.model} แล้ว กด "บันทึก" ได้เลย`, 6000);
+      return;
+    }
+    toast('✅ เชื่อมต่อสำเร็จ: ' + out.slice(0, 40));
   } catch (e) {
     toast('❌ ' + e.message, 7000);
   } finally {
