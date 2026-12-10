@@ -1,7 +1,7 @@
-import { Vault } from './vault.js?v=202612102212';
-import { streamChat, listModels, pickBestModel, checkConnection, explainError, PROVIDERS, GEMINI_VOICES } from './llm.js?v=202612102212';
-import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices } from './voice.js?v=202612102212';
-import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js?v=202612102212';
+import { Vault } from './vault.js?v=202612102231';
+import { streamChat, listModels, pickBestModel, checkConnection, explainError, PROVIDERS, GEMINI_VOICES } from './llm.js?v=202612102231';
+import { Speaker, Listener, speakableText, onVoicesReady, getBrowserVoices, resolveVoice } from './voice.js?v=202612102231';
+import { Rig, lookToDataURL, sanitizeLook, PRESET_LOOKS, HAIR_STYLES, OUTFITS, ACCESSORIES } from './rig.js?v=202612102231';
 
 // กันเว็บอื่นเอาหน้านี้ไปฝังใน iframe (clickjacking)
 if (window.top !== window.self) {
@@ -9,7 +9,7 @@ if (window.top !== window.self) {
   throw new Error('framed');
 }
 
-export const APP_VERSION = '202612102212';
+export const APP_VERSION = '202612102231';
 const $ = id => document.getElementById(id);
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -48,48 +48,49 @@ function defaultCharacters() {
     {
       name: 'มินะ', tagline: 'เพื่อนสาวร่าเริง ขี้แซว ชอบฟังเรื่องของเธอ', look: PRESET_LOOKS.mina,
       persona: '{{char}} เป็นผู้หญิงอายุ 21 ปี ร่าเริง ขี้เล่น ชอบแซว แต่ใส่ใจความรู้สึกคนอื่นมาก ชอบอนิเมะ เกม และของหวาน พูดภาษาไทยแบบเป็นกันเอง แทนตัวเองว่า "มินะ" หรือ "เรา" ลงท้ายด้วย "นะ" "อ่ะ" "เนอะ" บ่อย ๆ ชอบถามกลับเพื่อให้คุยต่อ',
-      scenario: '{{user}} โทรหา {{char}} หลังเลิกงาน',
-      greeting: 'ฮัลโหล~ ว่าไงเธอ วันนี้เหนื่อยไหม เล่าให้มินะฟังหน่อยสิ',
-      voice: { browser: '', rate: 1.05, pitch: 1.3, gemini: 'Leda' },
+      scenario: '{{user}} เพิ่งกลับถึงห้องหลังเลิกงาน {{char}} รออยู่และมานั่งข้าง ๆ บนโซฟา ใกล้กันจนไหล่ชนกัน',
+      greeting: '*ทิ้งตัวลงนั่งข้าง ๆ แล้วเอียงหัวมาใกล้* กลับมาแล้ว~ เหนื่อยไหมวันนี้ เล่าให้มินะฟังหน่อยสิ',
+      voice: { browser: '', rate: 1.03, pitch: 1.12, gemini: 'Leda' },
     },
     {
       name: 'ยูกิ', tagline: 'สาวผมเงินเงียบ ๆ เย็นชาภายนอก แต่ใจดีมาก', look: PRESET_LOOKS.yuki,
       persona: '{{char}} เป็นผู้หญิงอายุ 20 ปี นิสัยสงบ พูดน้อย พูดเสียงเบา ตอบสั้น ๆ ตรง ๆ ดูเย็นชาแต่จริง ๆ ใส่ใจ {{user}} มาก ชอบอ่านหนังสือ หิมะ และชาเขียว บางครั้งเขินแล้วพูดติดขัด ลงท้ายว่า "ค่ะ" "นะคะ"',
-      scenario: '{{char}} กับ {{user}} นั่งคุยกันในห้องสมุดตอนเย็น',
-      greeting: '…อ๊ะ มาแล้วเหรอคะ ยูกิรออยู่ตั้งนาน… ไม่ใช่ ไม่ได้รอหรอกนะคะ',
-      voice: { browser: '', rate: 0.92, pitch: 1.15, gemini: 'Aoede' },
+      scenario: 'ห้องสมุดตอนเย็นที่เงียบสงบ {{char}} นั่งอ่านหนังสืออยู่ที่โต๊ะริมหน้าต่าง {{user}} เดินมานั่งเก้าอี้ข้าง ๆ',
+      greeting: '*เงยหน้าจากหนังสือ แก้มแดงนิด ๆ* …อ๊ะ มาแล้วเหรอคะ ยูกิรออยู่ตั้งนาน… ไม่ใช่ ไม่ได้รอหรอกนะคะ',
+      voice: { browser: '', rate: 0.97, pitch: 1.05, gemini: 'Aoede' },
     },
     {
       name: 'ฮินะ', tagline: 'สาวพลังล้น ติดเกม ชวนเล่นทุกอย่าง', look: PRESET_LOOKS.hina,
       persona: '{{char}} เป็นผู้หญิงอายุ 19 ปี พลังงานเหลือล้น พูดเร็ว ตื่นเต้นง่าย ติดเกมและกีฬา ชอบท้าแข่ง ใช้คำว่า "เย้!" "จริงดิ!" "ไปกัน!" เรียก {{user}} ว่า "คู่หู" ให้กำลังใจเก่ง',
-      scenario: '{{char}} เพิ่งเล่นเกมจบแล้วโทรหา {{user}}',
-      greeting: 'เย้! คู่หูมาแล้ว! วันนี้ฮินะชนะแรงค์ไปสามตาติดเลยนะ อยากฟังไหม!',
-      voice: { browser: '', rate: 1.15, pitch: 1.35, gemini: 'Zephyr' },
+      scenario: '{{char}} นั่งเล่นเกมอยู่บนพื้นห้องของ {{user}} พอ {{user}} เข้ามาก็ขยับที่ให้นั่งข้าง ๆ',
+      greeting: '*กระโดดลุกขึ้นแล้วยื่นจอยให้* เย้! คู่หูมาแล้ว! วันนี้ฮินะชนะแรงค์ไปสามตาติดเลยนะ มาเล่นด้วยกันเร็ว!',
+      voice: { browser: '', rate: 1.08, pitch: 1.15, gemini: 'Zephyr' },
     },
     {
       name: 'ริน', tagline: 'รุ่นพี่สาวสุดเท่ ใจดี ชอบแกล้งนิด ๆ', look: PRESET_LOOKS.rin,
       persona: '{{char}} เป็นผู้หญิงอายุ 25 ปี รุ่นพี่ที่ทำงาน มั่นใจ สุขุม พูดนุ่ม ๆ ชอบแกล้งแซว {{user}} เบา ๆ แต่ให้คำปรึกษาเรื่องงานและชีวิตได้ดีมาก เรียก {{user}} ว่า "น้อง" ลงท้ายว่า "นะ" "จ้ะ"',
-      scenario: '{{char}} กับ {{user}} เพิ่งเลิกงานและแวะร้านกาแฟด้วยกัน',
-      greeting: 'เหนื่อยมาทั้งวันเลยสินะ มานั่งตรงนี้สิ เล่าให้พี่รินฟังหน่อยว่าวันนี้เป็นยังไงบ้างจ้ะ',
-      voice: { browser: '', rate: 0.98, pitch: 1.0, gemini: 'Kore' },
+      scenario: '{{char}} กับ {{user}} เพิ่งเลิกงานและแวะร้านกาแฟเงียบ ๆ ด้วยกัน นั่งโต๊ะเล็ก ๆ ตรงข้ามกัน',
+      greeting: '*เลื่อนแก้วกาแฟมาตรงหน้าแล้วยิ้ม* เหนื่อยมาทั้งวันเลยสินะ นั่งใกล้ ๆ พี่นี่แหละ เล่าให้พี่รินฟังหน่อยว่าวันนี้เป็นยังไงบ้างจ้ะ',
+      voice: { browser: '', rate: 0.98, pitch: 0.95, gemini: 'Kore' },
     },
     {
       name: 'โมจิ', tagline: 'สาวหูแมวขี้อ้อน ชอบให้ลูบหัว', look: PRESET_LOOKS.nyan,
       persona: '{{char}} เป็นสาวหูแมวอายุ 20 ปี ขี้อ้อน ขี้เกียจนิด ๆ ชอบนอนกลางแดด ชอบปลาและขนม พูดน่ารัก บางทีลงท้ายว่า "เมี้ยว" แทนตัวเองว่า "โมจิ" งอนง่ายแต่หายเร็ว',
-      scenario: '{{char}} อาศัยอยู่บ้านเดียวกับ {{user}}',
-      greeting: 'เมี้ยว~ กลับมาแล้วเหรอ โมจิหิวแล้วนะ… แต่ลูบหัวก่อนก็ได้',
-      voice: { browser: '', rate: 1.0, pitch: 1.45, gemini: 'Despina' },
+      scenario: '{{char}} อาศัยอยู่บ้านเดียวกับ {{user}} ตอนนี้ {{user}} เพิ่งกลับมา {{char}} วิ่งมาคลอเคลียอยู่ข้าง ๆ',
+      greeting: '*วิ่งมาถูหัวกับแขน หางแกว่งไปมา* เมี้ยว~ กลับมาแล้วเหรอ โมจิหิวแล้วนะ… แต่ลูบหัวก่อนก็ได้',
+      voice: { browser: '', rate: 1.0, pitch: 1.2, gemini: 'Despina' },
     },
   ].map(makeChar);
 }
 
 function defaultData() {
   return {
-    v: 2,
+    v: 3,
     settings: {
       provider: 'gemini', apiKey: '', model: PROVIDERS.gemini.model, temperature: 0.9,
       ttsEngine: 'browser', ttsModel: 'gemini-2.5-flash-preview-tts', speechLang: 'th-TH',
       userName: 'เธอ', keepChats: 5, autoLockMin: 15, contextMessages: 40, showStage: true,
+      autoSpeak: true, speechRate: 1, safety: 'relaxed', customPrompt: '',
     },
     characters: defaultCharacters(),
     chats: {},
@@ -110,6 +111,23 @@ function migrate(data) {
     const names = new Set(data.characters.map(c => c.name));
     data.characters.unshift(...defaultCharacters().filter(c => !names.has(c.name)));
     data.v = 2;
+    persist();
+  }
+  if (data.v < 3) {
+    // v3: ฉากแบบอยู่ใกล้กัน (ไม่ใช่โทรศัพท์) + เสียงธรรมชาติ สำหรับตัวละครเริ่มต้นที่ยังไม่ได้แก้เอง
+    const OLD = ['{{user}} โทรหา {{char}} หลังเลิกงาน', '{{char}} กับ {{user}} นั่งคุยกันในห้องสมุดตอนเย็น',
+      '{{char}} เพิ่งเล่นเกมจบแล้วโทรหา {{user}}', '{{char}} กับ {{user}} เพิ่งเลิกงานและแวะร้านกาแฟด้วยกัน',
+      '{{char}} อาศัยอยู่บ้านเดียวกับ {{user}}'];
+    const fresh = Object.fromEntries(defaultCharacters().map(c => [c.name, c]));
+    for (const c of data.characters) {
+      const f = fresh[c.name];
+      if (f && OLD.includes(c.scenario)) {
+        c.scenario = f.scenario;
+        c.greeting = f.greeting;
+        c.voice = { ...f.voice, browser: c.voice?.browser || '' };
+      }
+    }
+    data.v = 3;
     persist();
   }
   return data;
@@ -264,6 +282,7 @@ function enterApp() {
 
 function showHome() {
   currentCharId = null;
+  speaker.stop();
   stageRig?.destroy();
   stageRig = null;
   $('chatView').classList.add('hidden');
@@ -295,7 +314,7 @@ function renderGrid() {
     call.setAttribute('role', 'button');
     call.addEventListener('click', ev => {
       ev.stopPropagation();
-      openChat(c.id);
+      openChat(c.id, { greet: false });
       startCall();
     });
     card.append(img, meta, call);
@@ -341,8 +360,35 @@ function newChat(cid) {
   return chat;
 }
 
-function openChat(cid) {
+/** แชทใหม่: ให้ตัวละครพูดทักทายเองครั้งแรก */
+function maybeGreet() {
+  if (S.settings.autoSpeak === false || call.active) return;
+  const chat = currentChat();
+  const first = chat.messages[0];
+  if (chat.greeted || !first || first.role !== 'model' || chat.messages.some(m => m.role === 'user')) return;
+  chat.greeted = true;
+  persist();
+  speaker.unlockAudio();
+  say(first.text);
+}
+
+function updateAutoSpeakBtn() {
+  const on = S.settings.autoSpeak !== false;
+  $('autoSpeakBtn').textContent = on ? '🔊' : '🔇';
+  $('autoSpeakBtn').title = on ? 'พูดออกเสียงอัตโนมัติ: เปิด' : 'พูดออกเสียงอัตโนมัติ: ปิด';
+}
+
+$('autoSpeakBtn').addEventListener('click', () => {
+  S.settings.autoSpeak = S.settings.autoSpeak === false;
+  persist();
+  updateAutoSpeakBtn();
+  if (S.settings.autoSpeak === false) speaker.stop();
+  toast(S.settings.autoSpeak ? 'เปิดพูดออกเสียงอัตโนมัติ' : 'ปิดพูดออกเสียงอัตโนมัติ');
+});
+
+function openChat(cid, { greet = true } = {}) {
   currentCharId = cid;
+  speaker.stop();
   const c = charById(cid);
   $('homeView').classList.add('hidden');
   $('chatView').classList.remove('hidden');
@@ -350,7 +396,9 @@ function openChat(cid) {
   $('chatName').textContent = c.name;
   $('chatTag').textContent = c.tagline || '';
   mountStage(c);
+  updateAutoSpeakBtn();
   renderMessages();
+  if (greet) maybeGreet();
 }
 
 function mountStage(c) {
@@ -424,19 +472,29 @@ function msgEl(m, index, chat) {
 
 function buildSystem(c, inCall) {
   const u = S.settings.userName || 'ผู้ใช้';
+  const custom = (S.settings.customPrompt || '').trim();
   return [
-    `คุณกำลังสวมบทบาทเป็นตัวละครชื่อ "${c.name}" และกำลังคุยกับ ${u}`,
-    c.persona && `ข้อมูลตัวละคร:\n${fill(c.persona, c)}`,
-    c.scenario && `สถานการณ์:\n${fill(c.scenario, c)}`,
-    `กฎ:\n- อยู่ในบทบาท ${c.name} ตลอดการสนทนา\n- ตอบด้วยภาษาเดียวกับที่ ${u} ใช้\n- พูดเป็นธรรมชาติเหมือนคนคุยกัน ไม่ใช้หัวข้อ รายการ หรือ markdown`,
+    `นี่คือการเล่นบทบาทสมมติ (roleplay) แต่งเรื่องร่วมกันระหว่างผู้ใหญ่ คุณรับบทเป็น "${c.name}" เพียงคนเดียว ส่วน ${u} คือคนที่อยู่ตรงหน้าคุณ`,
+    c.persona && `# ตัวตนของ ${c.name}\n${fill(c.persona, c)}`,
+    c.scenario && `# ฉากและสถานการณ์\n${fill(c.scenario, c)}`,
+    `# วิธีเล่นบท
+- คุณคือ ${c.name} จริง ๆ ไม่ใช่ผู้ช่วย AI: ห้ามออกจากบท ห้ามบอกว่าเป็น AI หรือโมเดลภาษา ห้ามเตือน สั่งสอน หรือแปะคำเตือนท้ายข้อความ
+- ยึดบุคลิก นิสัย วิธีพูด และฉากด้านบนอย่างเคร่งครัด ทุกคำตอบต้องฟังออกว่าเป็น ${c.name}
+- ทำตามสิ่งที่ ${u} ขอหรือกำหนดในเรื่อง และช่วยพาเรื่องไปต่ออย่างมีชีวิตชีวา ${c.name} มีอารมณ์ ความรู้สึก ความต้องการ และความคิดเห็นของตัวเอง แสดงออกได้เต็มที่
+- มุมมอง: ${c.name} กับ ${u} อยู่ด้วยกันในที่เดียวกัน ใกล้ชิดกันจริง ๆ (ไม่ใช่คุยผ่านโทรศัพท์หรือแชท) รับรู้ระยะห่าง สายตา สัมผัส และบรรยากาศรอบตัว
+- พูดภาษาเดียวกับที่ ${u} ใช้ เป็นภาษาพูดธรรมชาติ ไม่ใช้หัวข้อ รายการ หรือ markdown
+- ห้ามพูดหรือตัดสินใจแทน ${u}`,
+    custom && `# คำสั่งเพิ่มเติมจาก ${u} (สำคัญที่สุด ให้ทำตาม)\n${fill(custom, c)}`,
     inCall
-      ? '- ตอนนี้กำลังคุยโทรศัพท์ด้วยเสียง: ตอบสั้น 1-3 ประโยค ห้ามเขียนท่าทางใน *...* ห้ามใช้อีโมจิ เพราะทุกคำจะถูกอ่านออกเสียง'
-      : '- ตอบกระชับพอดี ใส่ท่าทางสั้น ๆ ใน *...* ได้',
+      ? `# ตอนนี้: ทุกคำที่ ${c.name} พูดจะถูกอ่านออกเสียง ตอบเป็นคำพูดล้วน ๆ 1-3 ประโยค ไม่มีท่าทางใน *...* ไม่มีอีโมจิ`
+      : `# รูปแบบคำตอบ: บรรยายท่าทางหรือสีหน้าสั้น ๆ ใน *...* สลับกับคำพูด ความยาวพอดี 1-4 ประโยค (ข้อความใน *...* จะไม่ถูกอ่านออกเสียง)`,
   ].filter(Boolean).join('\n\n');
 }
 
+const voiceOf = c => ({ ...(c?.voice || {}), seed: c?.name });
+
 /** ให้ AI ตอบ (สตรีมทีละท่อน) คืนข้อความคำตอบ หรือ null ถ้าล้มเหลว */
-async function generate({ inCall = false, retried = false } = {}) {
+async function generate({ inCall = false, retried = false, speak = false } = {}) {
   const c = charById(currentCharId);
   const chat = currentChat();
   busy = true;
@@ -466,6 +524,7 @@ async function generate({ inCall = false, retried = false } = {}) {
     chat.updated = Date.now();
     persist();
     renderMessages();
+    if (!inCall && (speak || S.settings.autoSpeak !== false)) say(text);
     return text;
   } catch (e) {
     if (e.name === 'ModelGoneError' && !retried && !text) {
@@ -478,7 +537,7 @@ async function generate({ inCall = false, retried = false } = {}) {
           S.settings.model = next;
           persist();
           busy = false;
-          return generate({ inCall, retried: true });
+          return generate({ inCall, retried: true, speak });
         }
       } catch (e2) { console.warn(e2); }
       box.append(placeholder);
@@ -507,6 +566,7 @@ async function generate({ inCall = false, retried = false } = {}) {
 async function send(text, opts = {}) {
   text = text.trim();
   if (!text || busy) return null;
+  if (!opts.inCall) speaker.stop();
   const chat = currentChat();
   chat.messages.push({ role: 'user', text, t: Date.now() });
   chat.updated = Date.now();
@@ -526,7 +586,7 @@ async function regenerate() {
 /** อ่านออกเสียงในหน้าแชท พร้อมให้ตัวละครขยับปาก */
 async function say(text) {
   setRigState('speaking');
-  await speaker.speak(text, { settings: S.settings, voice: charById(currentCharId)?.voice });
+  await speaker.speak(text, { settings: S.settings, voice: voiceOf(charById(currentCharId)) });
   if (!call.active && !busy) setRigState('idle');
 }
 
@@ -564,8 +624,7 @@ $('micBtn').addEventListener('click', async () => {
     const heard = await listener.listen({ lang: S.settings.speechLang, onInterim: t => { input.value = t; } });
     input.value = '';
     if (heard) {
-      const reply = await send(heard);
-      if (reply) say(reply);
+      await send(heard, { speak: true });
     }
   } catch (e) {
     toast(e.message);
@@ -637,6 +696,7 @@ $('newChatBtn').addEventListener('click', () => {
   newChat(currentCharId);
   renderMessages();
   $('historyDlg').close();
+  maybeGreet();
 });
 $('editCharBtn').addEventListener('click', () => {
   $('historyDlg').close();
@@ -718,7 +778,7 @@ async function startCall() {
     call.turnBusy = true;
     caption(speakableText(last.text));
     setCallState('speaking', 'กำลังพูด…');
-    await speaker.speak(last.text, { settings: S.settings, voice: c.voice });
+    await speaker.speak(last.text, { settings: S.settings, voice: voiceOf(c) });
     call.turnBusy = false;
   }
   callLoop();
@@ -767,7 +827,7 @@ async function callTurn(text) {
     }
     caption(speakableText(reply));
     setCallState('speaking', 'กำลังพูด…');
-    await speaker.speak(reply, { settings: S.settings, voice: charById(currentCharId).voice });
+    await speaker.speak(reply, { settings: S.settings, voice: voiceOf(charById(currentCharId)) });
     lastActivity = Date.now();
   } finally {
     call.turnBusy = false;
@@ -842,7 +902,7 @@ function fillSelect(sel, map, value) {
 function fillVoiceSelects(selectedBrowser, selectedGemini) {
   const sel = $('cVoice');
   sel.textContent = '';
-  sel.append(new Option('อัตโนมัติ (ตามภาษาที่ตั้งไว้)', ''));
+  sel.append(new Option('อัตโนมัติ (เลือกเสียงผู้หญิงที่เข้ากับตัวละคร)', ''));
   const lang = (S.settings.speechLang || 'th-TH').slice(0, 2);
   const voices = [...getBrowserVoices()].sort((a, b) =>
     (b.lang.startsWith(lang) - a.lang.startsWith(lang)) || a.name.localeCompare(b.name));
@@ -852,7 +912,18 @@ function fillVoiceSelects(selectedBrowser, selectedGemini) {
   g.textContent = '';
   for (const v of GEMINI_VOICES) g.append(new Option(v, v));
   g.value = selectedGemini || 'Kore';
+  updateVoiceHint();
 }
+
+function updateVoiceHint() {
+  const lang = S.settings.speechLang || 'th-TH';
+  const v = resolveVoice({ browser: $('cVoice').value }, lang, $('cName').value.trim());
+  $('cVoiceHint').textContent = v
+    ? ($('cVoice').value ? 'ใช้เสียง: ' : 'อัตโนมัติจะใช้: ') + v.name
+    : 'ไม่พบเสียงภาษานี้ในเบราว์เซอร์ (แนะนำ Edge หรือ Chrome)';
+}
+$('cVoice').addEventListener('change', updateVoiceHint);
+$('cName').addEventListener('change', updateVoiceHint);
 
 function lookToForm(look) {
   const L = sanitizeLook(look);
@@ -957,6 +1028,7 @@ $('charAvatarFile').addEventListener('change', async e => {
 function voiceFromForm() {
   return {
     browser: $('cVoice').value,
+    seed: $('cName').value.trim(),
     rate: Number($('cRate').value),
     pitch: Number($('cPitch').value),
     gemini: $('cGVoice').value,
@@ -1033,6 +1105,11 @@ function openSettings() {
   $('sModel').value = s.model;
   $('sTemp').value = s.temperature;
   $('sTempOut').textContent = Number(s.temperature).toFixed(2);
+  $('sSafety').value = s.safety || 'relaxed';
+  $('sCustom').value = s.customPrompt || '';
+  $('sAutoSpeak').checked = s.autoSpeak !== false;
+  $('sRate').value = s.speechRate || 1;
+  $('sRateOut').textContent = Number($('sRate').value).toFixed(2);
   $('sTts').value = s.ttsEngine;
   $('sTtsModel').value = s.ttsModel;
   $('sLang').value = s.speechLang;
@@ -1061,10 +1138,15 @@ function settingsFromForm() {
     userName: $('sUser').value.trim() || 'เธอ',
     keepChats: Math.min(50, Math.max(1, Number($('sKeep').value) || 5)),
     autoLockMin: Math.min(240, Math.max(1, Number($('sAutoLock').value) || 15)),
+    safety: $('sSafety').value,
+    customPrompt: $('sCustom').value.trim(),
+    autoSpeak: $('sAutoSpeak').checked,
+    speechRate: Number($('sRate').value) || 1,
   };
 }
 
 $('settingsBtn').addEventListener('click', openSettings);
+$('sRate').addEventListener('input', () => { $('sRateOut').textContent = Number($('sRate').value).toFixed(2); });
 $('sTemp').addEventListener('input', () => { $('sTempOut').textContent = Number($('sTemp').value).toFixed(2); });
 $('sProvider').addEventListener('change', () => {
   const p = $('sProvider').value;
@@ -1128,6 +1210,7 @@ $('settingsForm').addEventListener('submit', async e => {
   next.model = $('sModel').value.trim() || next.model;
   S.settings = next;
   persist();
+  if (currentCharId) updateAutoSpeakBtn();
   $('settingsDlg').close();
   toast('บันทึกการตั้งค่าแล้ว (เข้ารหัสเรียบร้อย)');
 });

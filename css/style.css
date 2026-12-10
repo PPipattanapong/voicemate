@@ -259,3 +259,5 @@ dialog::backdrop { background: #000a; backdrop-filter: blur(3px); }
 .key-status.quota { border-color: #f5a524; color: #ffe1a8; }
 .key-status.busy { color: var(--muted); }
 .key-status.key, .key-status.bad, .key-status.network, .key-status.model, .key-status.other { border-color: var(--danger); color: #ffc2c8; }
+label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
+label.check input { width: auto; }

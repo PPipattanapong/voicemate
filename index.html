@@ -11,7 +11,7 @@
   <title>VoiceMate</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="css/style.css?v=202612102212">
+  <link rel="stylesheet" href="css/style.css?v=202612102231">
 </head>
 <body>
 
@@ -59,6 +59,7 @@
         <small id="chatTag" class="muted"></small>
       </div>
       <span class="spacer"></span>
+      <button id="autoSpeakBtn" class="icon-btn" type="button" title="พูดออกเสียงอัตโนมัติ">🔊</button>
       <button id="stageBtn" class="icon-btn" type="button" title="ซ่อน/แสดงตัวละคร">👁</button>
       <button id="historyBtn" class="pill" type="button">☰ แชท</button>
       <button id="callBtn" class="icon-btn call" type="button" title="คอลเสียง">📞</button>
@@ -155,9 +156,10 @@
     <fieldset>
       <legend>เสียงของตัวละคร</legend>
       <label>เสียงเบราว์เซอร์ (ฟรีไม่จำกัด)<select id="cVoice"></select></label>
+      <p class="muted small" id="cVoiceHint"></p>
       <div class="row">
-        <label>ความเร็ว <output id="cRateOut">1.0</output><input id="cRate" type="range" min="0.6" max="1.6" step="0.05" value="1"></label>
-        <label>ระดับเสียง <output id="cPitchOut">1.0</output><input id="cPitch" type="range" min="0.5" max="1.8" step="0.05" value="1"></label>
+        <label>ความเร็ว <output id="cRateOut">1.0</output><input id="cRate" type="range" min="0.85" max="1.2" step="0.01" value="1"></label>
+        <label>ระดับเสียง <output id="cPitchOut">1.0</output><input id="cPitch" type="range" min="0.8" max="1.4" step="0.01" value="1"></label>
       </div>
       <label>เสียง Gemini (ถ้าเปิดใช้ในตั้งค่า)<select id="cGVoice"></select></label>
       <button id="cTestVoice" class="btn" type="button">🔊 ทดสอบเสียง</button>
@@ -208,6 +210,15 @@
         <datalist id="sModelList"></datalist>
       </label>
       <label>ความสร้างสรรค์ <output id="sTempOut">0.9</output><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
+      <label>ตัวกรองเนื้อหาของ Gemini
+        <select id="sSafety">
+          <option value="relaxed">ผ่อนคลายที่สุด (ตัวละครเล่นบทได้อิสระ)</option>
+          <option value="standard">มาตรฐานของ Google</option>
+        </select>
+      </label>
+      <label>คำสั่งเพิ่มเติมสำหรับทุกตัวละคร (เหมือน Custom Prompt ของ JanitorAI)
+        <textarea id="sCustom" rows="3" maxlength="4000" placeholder="เช่น ตอบยาวขึ้น บรรยายละเอียด ใช้คำหวาน ๆ เรียกฉันว่าที่รัก ฯลฯ"></textarea>
+      </label>
       <p id="sStatus" class="key-status" aria-live="polite"></p>
       <button id="sTest" class="btn" type="button">ตรวจ key และทดสอบการเชื่อมต่อ</button>
     </fieldset>
@@ -219,6 +230,8 @@
           <option value="gemini">Gemini TTS (เสียงสมจริง แต่โควตาฟรีน้อยมาก)</option>
         </select>
       </label>
+      <label class="check"><input id="sAutoSpeak" type="checkbox"> พูดออกเสียงอัตโนมัติทุกข้อความ</label>
+      <label>ความเร็วพูดโดยรวม <output id="sRateOut">1.00</output><input id="sRate" type="range" min="0.85" max="1.2" step="0.01"></label>
       <label>โมเดลเสียง Gemini<input id="sTtsModel" spellcheck="false"></label>
       <label>ภาษาที่พูดใส่ไมค์
         <select id="sLang">
@@ -256,6 +269,6 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<script type="module" src="js/app.js?v=202612102212"></script>
+<script type="module" src="js/app.js?v=202612102231"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // เชื่อมต่อ AI: Google Gemini (ฟรี) หรือ API แบบ OpenAI (Groq / OpenRouter)
-import { fromB64 } from './crypto.js?v=202612102212';
+import { fromB64 } from './crypto.js?v=202612102231';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -62,6 +62,14 @@ async function* readSSE(res, pick) {
   }
 }
 
+const SAFETY_CATEGORIES = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
+
+/** ตัวกรองของ Gemini: 'relaxed' = ปิดตัวกรองที่ปรับได้ (ค่าเริ่มต้น), 'standard' = ค่าปกติของ Google */
+function safetyFor(settings) {
+  if (settings.safety === 'standard') return undefined;
+  return SAFETY_CATEGORIES.map(category => ({ category, threshold: 'BLOCK_NONE' }));
+}
+
 /**
  * ส่งข้อความแบบสตรีม คืนค่าเป็นข้อความทีละท่อน
  * history: [{ role: 'user' | 'model', text }]
@@ -83,7 +91,7 @@ export async function* streamChat({ settings, system, history, signal }) {
     const res = await fetch(`${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig }),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig, safetySettings: safetyFor(settings) }),
       signal,
     });
     if (!res.ok) throw await failure(res);

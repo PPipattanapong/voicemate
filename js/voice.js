@@ -1,13 +1,17 @@
 // เสียง: ฟังเสียงผู้ใช้ (Speech-to-Text) และพูดตอบ (Text-to-Speech) ฟรีผ่านเบราว์เซอร์
-import { geminiTTS } from './llm.js?v=202612102212';
+import { geminiTTS } from './llm.js?v=202612102231';
 
 /** ตัดส่วนท่าทาง *...* / emoji / markdown ออกก่อนอ่านออกเสียง */
 export function speakableText(text) {
   return text
     .replace(/\*[^*]*\*/g, ' ')
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/[#_`~>|]/g, ' ')
+    .replace(/[~～]+/g, '')
+    .replace(/…+|\.{2,}/g, ', ')
+    .replace(/[#_`>|]/g, ' ')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/\s*,\s*(,\s*)+/g, ', ')
+    .replace(/^[\s,]+|[\s,]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -22,20 +26,70 @@ export function onVoicesReady(cb) {
   speechSynthesis.addEventListener('voiceschanged', () => cb(speechSynthesis.getVoices()));
 }
 
+/* ---------- เลือกเสียงอัตโนมัติ ---------- */
+
+const FEMALE = /premwadee|achara|kanya|narisa|google ไทย|google thai|female|woman|ayumi|nanami|haruka|sayaka|mayu|kyoko|aria|jenny|ana\b|emma|sonia|libby|zira|samantha|ava|allison|susan|karen|moira|tessa|sun-?hi|yuna|xiaoxiao|xiaoyi|mei-?jia|ting-?ting|hoaimy|siri.*(female|voice 2)|hiruni|clara|natasha|michelle|sara|elsa/i;
+const MALE = /niwat|pattara|male|\bman\b|david|mark|guy|keita|ichiro|ryan|thomas|daniel|alex\b|fred|kenji|naoki|injoon|yunxi|yunyang|eric|brian|christopher|roger|steffan|william|james|george/i;
+const QUALITY = /natural|online|neural|premium|enhanced|wavenet/i;
+
+function voiceScore(v, lang) {
+  let s = 0;
+  if (v.lang === lang || v.lang.replace('_', '-') === lang) s += 100;
+  else if (v.lang.slice(0, 2) === lang.slice(0, 2)) s += 70;
+  else return -1;
+  if (QUALITY.test(v.name)) s += 30;
+  if (/google/i.test(v.name)) s += 15;
+  if (FEMALE.test(v.name)) s += 25;
+  if (MALE.test(v.name)) s -= 60;
+  return s;
+}
+
+function hashStr(str) {
+  let h = 2166136261;
+  for (const ch of String(str || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return Math.abs(h);
+}
+
+/** เลือกเสียงผู้หญิงที่ดีที่สุดสำหรับภาษานี้ ตัวละครต่างกันจะได้เสียงต่างกัน (ถ้ามีหลายเสียง) */
+export function autoVoice(voices, lang, seed) {
+  const ranked = voices
+    .map(v => ({ v, s: voiceScore(v, lang) }))
+    .filter(x => x.s >= 0)
+    .sort((a, b) => b.s - a.s);
+  if (!ranked.length) return null;
+  const best = ranked[0].s;
+  // เสียงที่คุณภาพใกล้เคียงอันดับหนึ่ง และไม่ใช่เสียงผู้ชาย
+  const pool = ranked.filter(x => x.s >= best - 20 && !MALE.test(x.v.name)).map(x => x.v);
+  const list = pool.length ? pool : [ranked[0].v];
+  return list[hashStr(seed) % list.length];
+}
+
+export function resolveVoice(voiceCfg, lang, seed) {
+  const voices = getBrowserVoices();
+  return voices.find(v => v.name === voiceCfg?.browser) || autoVoice(voices, lang, seed);
+}
+
 function splitSentences(text) {
-  // Chrome ตัดเสียงเมื่อประโยคยาวมาก จึงแบ่งเป็นท่อนสั้น ๆ
+  // รวมเป็นท่อนยาวพอดี (ไม่เกิน ~200 ตัว) ให้ฟังต่อเนื่อง แต่ไม่ยาวจน Chrome ตัดเสียง
   const parts = text.match(/[^.!?。！？\n]+[.!?。！？]*|\n/g) || [text];
   const out = [];
-  for (let p of parts) {
-    p = p.trim();
-    while (p.length > 180) {
-      let cut = p.lastIndexOf(' ', 180);
-      if (cut < 60) cut = 180;
+  let cur = '';
+  const push = p => {
+    while (p.length > 200) {
+      let cut = p.lastIndexOf(' ', 200);
+      if (cut < 80) cut = 200;
       out.push(p.slice(0, cut));
       p = p.slice(cut).trim();
     }
-    if (p) out.push(p);
+    return p;
+  };
+  for (let p of parts) {
+    p = p.trim();
+    if (!p) continue;
+    if ((cur + ' ' + p).length > 200) { if (cur) out.push(cur); cur = push(p); }
+    else cur = cur ? cur + ' ' + p : p;
   }
+  if (cur) out.push(cur);
   return out;
 }
 
@@ -101,7 +155,7 @@ export class Speaker {
     buffer.copyToChannel(samples, 0);
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
-    src.playbackRate.value = voice?.rate || 1;
+    src.playbackRate.value = 1; // เสียง Gemini เป็นธรรมชาติอยู่แล้ว
     const analyser = this.ctx.createAnalyser();
     analyser.fftSize = 512;
     src.connect(analyser).connect(this.ctx.destination);
@@ -126,11 +180,13 @@ export class Speaker {
 
   _speakBrowser(text, settings, voice) {
     if (!('speechSynthesis' in window)) { this.speaking = false; return Promise.resolve(); }
-    const voices = speechSynthesis.getVoices();
     const lang = settings.speechLang || 'th-TH';
-    const chosen = voices.find(v => v.name === voice?.browser)
-      || voices.find(v => v.lang === lang)
-      || voices.find(v => v.lang.startsWith(lang.slice(0, 2)));
+    const chosen = resolveVoice(voice, lang, voice?.seed);
+    // จังหวะธรรมชาติ: คุมไว้ช่วง 0.85-1.2 และให้เสียงคุณภาพสูงไม่เพี้ยนจากการปรับ pitch มากเกิน
+    const rate = Math.min(1.2, Math.max(0.85, (voice?.rate || 1) * (settings.speechRate || 1)));
+    const natural = chosen && QUALITY.test(chosen.name);
+    const pitchRaw = voice?.pitch || 1;
+    const pitch = natural ? 1 + (pitchRaw - 1) * 0.4 : Math.min(1.4, Math.max(0.8, pitchRaw));
     const chunks = splitSentences(text);
     let pulse = 0;
     const tick = () => {
@@ -147,8 +203,8 @@ export class Speaker {
         const u = new SpeechSynthesisUtterance(chunks[i++]);
         if (chosen) u.voice = chosen;
         u.lang = chosen?.lang || lang;
-        u.rate = voice?.rate || 1;
-        u.pitch = voice?.pitch || 1;
+        u.rate = rate;
+        u.pitch = pitch;
         u.onend = next;
         u.onerror = next;
         speechSynthesis.speak(u);
